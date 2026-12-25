@@ -8,9 +8,10 @@
  *
  * 规则来源：
  *   - 一个汉字 / 一个全角标点 = 1 格
- *   - 破折号「——」、省略号「……」= 2 格，且不可拆行
- *   - 行首禁则：逗号句号等收尾类标点不能出现在行首
- *   - 行末禁则：左引号/左书名号/左括号不能出现在行末
+ *   - 双格标点：破折号「——」、省略号「……」= 2 格；行末只剩 1 格时对半拆开跨行
+ *   - 行首禁则：逗号句号等收尾类标点不能出现在行首 → 挤进上一行最后一格（不留空格）
+ *   - 行末禁则不再下沉：前引号/左括号落在行末就留在行末（不留空格）
+ *   - 序号「1、」「1.」「10、」合并占 1 格（squeeze token，文字不变）
  */
 
 // 不能出现在行首（收尾类）
@@ -71,6 +72,34 @@ export function tokenize(text) {
       continue
     }
 
+    // 序号「1、」「1.」「10、」：1~2 位数字 + 顿号/点号，合并占 1 格。
+    // 避免误伤：「3.5」这类小数点后还有数字的不合并；3 位以上数字（2023、）不合并。
+    if (g >= '0' && g <= '9' && !(i > 0 && gs[i - 1] >= '0' && gs[i - 1] <= '9')) {
+      let j = i
+      while (j < gs.length && gs[j] >= '0' && gs[j] <= '9' && j - i < 2) j += 1
+      const next = gs[j]
+      const after = gs[j + 1]
+      const runOk = j - i >= 1 && j - i <= 2 && !(next >= '0' && next <= '9')
+      const isDun = next === '、'
+      const isDot = (next === '.' || next === '．') && !(after >= '0' && after <= '9')
+      if (runOk && (isDun || isDot)) {
+        const text = gs.slice(i, j).join('') + next
+        tokens.push({
+          type: 'char',
+          text,
+          width: 1,
+          squeeze: true,
+          noStart: false,
+          noEnd: false,
+          start: offset,
+          end: offset + text.length,
+        })
+        offset += text.length
+        i = j + 1
+        continue
+      }
+    }
+
     tokens.push({
       type: 'char',
       text: g,
@@ -92,10 +121,13 @@ export function cellCount(text) {
 }
 
 /**
- * 单个段落的断行 —— 带避头尾（禁则）处理。
- * 策略：捆绑下沉 —— 标点不能落行首时，把前一个字一起带到下一行。
+ * 单个段落的断行 —— 带避头尾（禁则）处理，且行末不留空格。
+ *   - 收尾类标点放不下（不能落行首）→ 挤进上一行最后一格，文字并进那个格子；
+ *   - 破折号/省略号只剩 1 格 → 拆成两半，前一半占满本行，后一半到下一行开头；
+ *   - 前引号/前括号落在第 25 格 → 就留在行末，不再整格下沉。
  */
 export function breakParagraph(tokens, cols) {
+  const list = tokens.slice()
   const lines = []
   let cur = []
   let width = 0
@@ -107,52 +139,45 @@ export function breakParagraph(tokens, cols) {
     width = 0
   }
 
-  while (i < tokens.length) {
-    const t = tokens[i]
+  while (i < list.length) {
+    const t = list[i]
 
     if (width + t.width <= cols) {
       cur.push(t)
       width += t.width
       i += 1
-
-      // 行末禁则：左引号/左括号恰好落在最后一格 → 让它整格下沉，行末留空
-      if (width === cols && t.noEnd && i < tokens.length) {
-        cur.pop()
-        lines.push(cur)
-        cur = [t]
-        width = t.width
-      }
       continue
     }
 
-    // 放不下，需要换行
-    const carry = []
-
-    if (t.noStart && cur.length > 0) {
-      // 行首禁则：把前一个字一起带下去
-      while (cur.length > 0) {
-        const moved = cur.pop()
-        width -= moved.width
-        carry.unshift(moved)
-        if (!moved.noEnd) break // 如果带下来的本身也是"不能行末"，继续往前带
+    // 1) 双格标点（—— / ……）：只剩 1 格时对半拆开跨行
+    if (t.width === 2 && t.text.length === 2 && t.text[0] === t.text[1]) {
+      if (cols - width === 1) {
+        cur.push({ ...t, text: t.text[0], width: 1, start: t.start, end: t.start + 1, noStart: false })
+        pushLine()
+        list[i] = { ...t, text: t.text[1], width: 1, start: t.start + 1, end: t.end, noStart: false }
+        continue
       }
-    } else if (cur.length > 0 && cur[cur.length - 1].noEnd) {
-      // 行末禁则：左括号/左引号不能留在行末
-      const moved = cur.pop()
-      width -= moved.width
-      carry.unshift(moved)
-    }
-
-    pushLine()
-    cur = carry
-    width = carry.reduce((s, x) => s + x.width, 0)
-
-    if (cur.length === 0) {
-      // 极端情况（cols 小于 token 宽度），强行放入避免死循环
+      // 行已满：整个换行，行末仍是满的，不留空
+      pushLine()
       cur.push(t)
-      width += t.width
+      width = t.width
       i += 1
+      continue
     }
+
+    // 2) 行首禁则：收尾标点挤进本行最后一格（宽度不变，文字并入）
+    if (t.noStart && t.width === 1 && cur.length > 0) {
+      const last = cur[cur.length - 1]
+      cur[cur.length - 1] = { ...last, text: last.text + t.text, squeeze: true, end: t.end }
+      i += 1
+      continue
+    }
+
+    // 3) 其它：正常换行（前引号/前括号留在行末，不再下沉留空）
+    pushLine()
+    cur.push(t)
+    width = t.width
+    i += 1
   }
 
   if (cur.length > 0) pushLine()

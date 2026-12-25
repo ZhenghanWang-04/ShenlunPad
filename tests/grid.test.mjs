@@ -40,32 +40,64 @@ test('每行 25 格，自动切行', () => {
   assert.equal(cellsOf(r.lines[2]), 10)
 })
 
-test('行首禁则：句号被带到下一行（捆绑下沉）', () => {
-  // 25 个字占满第一行，句号若单独起行即为违规 → 前一个字一起下沉
+test('行首禁则：收尾标点挤进上一行最后一格（行末不留空）', () => {
+  // 25 个字占满第一行，句号不能起行 → 挤进第 25 格（与「字」同格）
   const text = '字'.repeat(25) + '。'
   const r = layout(text, { cols: 25 })
-  assert.equal(r.lines.length, 2)
-  assert.equal(cellsOf(r.lines[0]), 24)
-  assert.equal(cellsOf(r.lines[1]), 2)
-  assert.equal(r.lines[1].tokens[0].text, '字')
-  assert.equal(r.lines[1].tokens[1].text, '。')
+  assert.equal(r.lines.length, 1)
+  assert.equal(cellsOf(r.lines[0]), 25)
+  const last = r.lines[0].tokens[24]
+  assert.equal(last.text, '字。')
+  assert.equal(last.squeeze, true)
 })
 
-test('行末禁则：左引号不留在行末', () => {
-  // 24 字 + 左引号恰好填满 25 格，但后面还有内容 → 左引号整格下沉
+test('行首禁则：24 字 + 筑： → 第 25 格是「筑：」不留空', () => {
+  const text = '字'.repeat(24) + '筑：运用'
+  const r = layout(text, { cols: 25 })
+  assert.equal(cellsOf(r.lines[0]), 25)
+  assert.equal(r.lines[0].tokens[24].text, '筑：')
+  assert.equal(r.lines[0].tokens[24].squeeze, true)
+  assert.equal(r.lines[1].tokens[0].text, '运')
+})
+
+test('连续标点都挤在同一格', () => {
+  const text = '字'.repeat(25) + '。）'
+  const r = layout(text, { cols: 25 })
+  assert.equal(r.lines.length, 1)
+  assert.equal(r.lines[0].tokens[24].text, '字。）')
+})
+
+test('行末禁则不再下沉：左引号留在行末，不留空格', () => {
+  // 24 字 + 左引号恰好填满 25 格 → 左引号留在第 25 格，下一行从「甲」开始
   const text = '字'.repeat(24) + '“' + '甲'
   const r = layout(text, { cols: 25 })
-  assert.equal(cellsOf(r.lines[0]), 24)
-  assert.equal(r.lines[1].tokens[0].text, '“')
-  assert.equal(r.lines[1].tokens[1].text, '甲')
+  assert.equal(cellsOf(r.lines[0]), 25)
+  assert.equal(r.lines[0].tokens[24].text, '“')
+  assert.equal(r.lines[1].tokens[0].text, '甲')
 })
 
-test('破折号不拆行：行内只剩 1 格时整体下沉', () => {
+test('破折号只剩 1 格时对半拆开跨行，不留空', () => {
   const text = '字'.repeat(24) + '——'
   const r = layout(text, { cols: 25 })
-  // 第 1 行 23 格（连同前一个字下沉）
-  assert.equal(cellsOf(r.lines[0]), 23)
-  assert.equal(cellsOf(r.lines[1]), 3) // 字 + ——
+  assert.equal(r.lines.length, 2)
+  assert.equal(cellsOf(r.lines[0]), 25)
+  assert.equal(r.lines[0].tokens[24].text, '—')
+  assert.equal(r.lines[1].tokens[0].text, '—')
+})
+
+test('序号「1、」「1.」「10、」合并占一格，文字不变', () => {
+  assert.equal(cellCount('1、'), 1)
+  assert.equal(cellCount('1.'), 1)
+  assert.equal(cellCount('10、'), 1)
+  assert.equal(tokenize('1、甲')[0].text, '1、')
+  assert.equal(tokenize('1、甲')[0].squeeze, true)
+  // 不误伤：小数、3 位以上数字
+  assert.equal(cellCount('3.5'), 3)
+  assert.equal(cellCount('2023、'), 5)
+  // 布局：1、 占 1 格后，第一行能放 24 个汉字
+  const r = layout('1、' + '字'.repeat(24), { cols: 25 })
+  assert.equal(r.lines.length, 1)
+  assert.equal(cellsOf(r.lines[0]), 25)
 })
 
 test('分段：换行产生新行，空行保留', () => {

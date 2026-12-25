@@ -968,3 +968,6 @@ button, input, select, textarea { font-family: inherit; }
 .scratch-head { cursor: move; user-select: none; }
 .scratch-head button { cursor: pointer; }
 .scratch textarea::placeholder { color: var(--ink-3); opacity: .6; }
+
+/* ---------------- 挤格（标点挤在行末 / 序号「1、」合并一格） ---------------- */
+.cell.tok.squeeze { letter-spacing: -.04em; white-space: nowrap; line-height: 1; }

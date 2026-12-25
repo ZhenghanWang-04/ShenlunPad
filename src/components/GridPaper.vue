@@ -24,8 +24,11 @@
             v-for="(t, ti) in line.tokens"
             :key="ti"
             class="cell tok"
-            :class="{ wide: t.width === 2, sel: isSelected(t) }"
-            :style="{ width: cellSize * t.width + 'px' }"
+            :class="{ wide: t.width === 2, sel: isSelected(t), squeeze: t.squeeze }"
+            :style="{
+              width: cellSize * t.width + 'px',
+              fontSize: t.squeeze ? Math.max(9, Math.floor((cellSize * 0.94) / t.text.length)) + 'px' : null,
+            }"
             >{{ t.text }}</span
           >
           <span
@@ -354,7 +357,11 @@ function commit(value, caretPos) {
   const map = { ',': '，', '.': '。', ';': '；', ':': '：', '?': '？', '!': '！' }
   if (v.length === props.modelValue.length + 1 && pos > 0) {
     const ch = v[pos - 1]
-    if (map[ch]) v = v.slice(0, pos - 1) + map[ch] + v.slice(pos)
+    const prev = v[pos - 2] || ''
+    const next = v[pos] || ''
+    // 序号「1.」里的点号不转成句号：数字后、且后面不是数字时保留半角点
+    const numberingDot = ch === '.' && prev >= '0' && prev <= '9' && !(next >= '0' && next <= '9')
+    if (map[ch] && !numberingDot) v = v.slice(0, pos - 1) + map[ch] + v.slice(pos)
   }
 
   const cells = cellCount(v)
