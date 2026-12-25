@@ -38,11 +38,48 @@ export const GRADE_SYSTEM = `你是一名严格、专业的申论阅卷老师。
 【输出 JSON，只输出 JSON】
 {"points":[{"score":0.5,"quote":"","keyword":"","comment":""}],"losses":[{"advice":"","material":"材料1","paragraph":2,"quote":""}],"summary":"","total":0,"tier":null}`
 
-/** 拼发给模型的用户消息：题干 / 分值 / 标准答案 / 解析与材料逻辑 / 带段号的材料原文 / 考生作答 */
+export const GRADE_RUBRIC_SYSTEM = `你是一名严格、专业的申论阅卷老师。本题已预先制定固定的【评分细则】（R1..Rn，每条有分值上限和评分要求），请逐条判定考生作答的命中情况并判分，结果用于教学反馈。
+
+【判分规则】
+1. 【评分细则】是本题打分的唯一依据：只能逐条判 R1..Rn，不得新增、删除、合并条目，也不得改动每条的分值上限。
+2. 每条只能给三档分数（不得给其他分值）：
+   - 完全命中：核心对象 + 核心动作 + 限定词齐全，给该条满分上限；
+   - 部分命中：缺限定词、对象不全、核心动作缺失或表述模糊，给该条分值的一半（若一半不在 0.5 分档上，四舍五入到 0.5 分档）；
+   - 未命中：作答里没有写到，给 0。
+3. items 列出全部细则条目（含 0 分的），每条只出现一次，字段：
+   - id：细则编号（如 "R1"）；
+   - score：该条得分；
+   - quote：作答原句，必须从【考生作答】原样摘抄的连续片段（≤40 字，不得改字、不得拼接两处）；0 分时留空字符串；
+   - keyword：得分关键词，必须是 quote 里的连续片段（体现命中的核心对象+动作）；0 分时留空字符串；
+   - comment：一句批改说明（30~50 字：先肯定准确在哪，再指出缺什么、怎样更规范；0 分时写未命中的原因与建议表述，不要重复写分值）。
+4. losses（丢分点分析）：针对未得满分或未命中的细则以及作答缺陷（漏要点、表述不准、缺限定词、缺总起句/层次混乱等），至少 2 条、最多 8 条，按重要性排序。每条字段：
+   - advice：改进意见，写清缺什么、建议怎样写，尽量给可直接采用的规范表述；
+   - material：关联材料名，只能是【材料原文】里给出的材料名（如「材料1」）；
+   - paragraph：关联段落号（整数，如 2 表示该材料第 2 段）；
+   - quote：从该段原文原样摘抄的连续句子（≤60 字，不得改写、不得跨段拼接）。
+5. summary（整体评价）2~3 句：先肯定命中的要点与表述准确处；再概括未得分/只给部分分的细则；指出语言/结构问题（如部分句子缺核心动词或限定词）；最后给一条结构建议。
+6. 【解析与材料逻辑】只作阅卷参考：用来判断要点来源与材料对应关系、写更到位的改进意见；不得据此加分，也绝不能把解析里的原话当成考生写的作答原句。
+7. 不要输出 total（总分由程序把 items 各条 score 相加）；不要取整凑分。tier 填 null。
+
+【输出 JSON，只输出 JSON】
+{"items":[{"id":"R1","score":1.5,"quote":"","keyword":"","comment":""}],"losses":[{"advice":"","material":"材料1","paragraph":2,"quote":""}],"summary":"","tier":null}`
+
+/** 拼发给模型的用户消息：题干 / 分值 /（评分细则）/ 标准答案 / 解析与材料逻辑 / 带段号的材料原文 / 考生作答 */
 export function buildGradeUser(payload) {
   const parts = []
   parts.push(`【题目】${payload.title || ''}`)
   parts.push(`【分值】${payload.fullScore || 0} 分`)
+  const rub = hasRubric(payload) ? payload.rubric.points : null
+  if (rub) {
+    const lines = ['【评分细则（本题固定，打分唯一依据）】']
+    for (const p of rub) {
+      let s = `${p.id}（${fmtNum(p.score)}分）：${p.requirement || ''}`
+      if (p.keyword) s += `；关键词「${p.keyword}」`
+      if (p.source) s += `；对应标准答案：「${String(p.source).slice(0, 60)}」`
+      lines.push(s)
+    }
+    parts.push(lines.join('\n'))
+  }
   parts.push(`【题干与要求】\n${String(payload.prompt || '').slice(0, 3000)}`)
   parts.push(`【标准答案】\n${String(payload.standardAnswer || '').slice(0, 4000)}`)
   const analysis = String(payload.analysis || '').trim()
@@ -57,7 +94,7 @@ export function buildGradeUser(payload) {
   }
   parts.push(lines.join('\n').slice(0, 26000))
   parts.push(`【考生作答】\n${String(payload.answer || '').slice(0, 4000)}`)
-  parts.push('请按评分原则评阅，只输出 JSON。')
+  parts.push(rub ? '请按评分细则逐条判分，只输出 JSON。' : '请按评分原则评阅，只输出 JSON。')
   return parts.join('\n\n')
 }
 
@@ -71,8 +108,23 @@ function half(v) {
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v))
 }
+function fmtNum(v) {
+  const n = Number(v)
+  return Number.isInteger(n) ? String(n) : n.toFixed(1)
+}
 
-/** 校验 + 规整模型返回，避免乱七八糟的字段进界面 */
+function normalizeLosses(raw) {
+  return (Array.isArray(raw?.losses) ? raw.losses : [])
+    .map((l) => ({
+      advice: String(l?.advice || '').trim(),
+      material: String(l?.material || '').trim(),
+      paragraph: Math.max(0, Math.round(num(l?.paragraph, 0))),
+      quote: String(l?.quote || '').trim(),
+    }))
+    .filter((l) => l.advice)
+}
+
+/** 校验 + 规整模型返回（通用路径：自由拆点 / 大作文分档） */
 export function normalizeGrade(raw, payload) {
   const fullScore = num(payload.fullScore, 0)
   const points = (Array.isArray(raw?.points) ? raw.points : [])
@@ -84,14 +136,7 @@ export function normalizeGrade(raw, payload) {
     }))
     .filter((p) => p.quote || p.comment)
 
-  const losses = (Array.isArray(raw?.losses) ? raw.losses : [])
-    .map((l) => ({
-      advice: String(l?.advice || '').trim(),
-      material: String(l?.material || '').trim(),
-      paragraph: Math.max(0, Math.round(num(l?.paragraph, 0))),
-      quote: String(l?.quote || '').trim(),
-    }))
-    .filter((l) => l.advice)
+  const losses = normalizeLosses(raw)
 
   let tier = null
   const t = raw?.tier
@@ -117,22 +162,93 @@ export function normalizeGrade(raw, payload) {
   }
 }
 
+/**
+ * 校验 + 规整模型返回（评分细则路径）：
+ * 每条细则最多判一次、得分不超过该条上限；总分 = 命中的细则得分之和（代码求和）。
+ */
+export function normalizeRubricGrade(raw, payload) {
+  const fullScore = num(payload.fullScore, 0)
+  const rub = Array.isArray(payload?.rubric?.points) ? payload.rubric.points : []
+
+  const byId = new Map()
+  for (const it of Array.isArray(raw?.items) ? raw.items : []) {
+    const id = String(it?.id || '').trim().toUpperCase()
+    if (!id || byId.has(id)) continue // 同一细则条目只采信第一次判定
+    byId.set(id, it)
+  }
+
+  // 每条只允许三档：满分 / 半分 / 0（模型即使给了别的分值也折算回这三档，保证口径统一）
+  const partialOf = (max) => Math.max(0.5, Math.floor((max / 2) * 2) / 2)
+  const snap = (raw, max) => {
+    if (max <= 0) return 0
+    if (raw >= max * 0.75) return max
+    if (raw >= max * 0.3) return partialOf(max)
+    return 0
+  }
+
+  const points = []
+  for (const rp of rub) {
+    const r = byId.get(String(rp.id).trim().toUpperCase())
+    if (!r) continue
+    const maxS = num(rp.score, 0)
+    const raw = clamp(half(num(r.score, 0)), 0, maxS)
+    const sc = snap(raw, maxS)
+    if (sc <= 0) continue
+    points.push({
+      id: rp.id,
+      score: sc,
+      quote: String(r.quote || '').trim(),
+      keyword: String(r.keyword || rp.keyword || '').trim(),
+      comment: String(r.comment || '').trim(),
+    })
+  }
+
+  const total = clamp(half(points.reduce((s, p) => s + p.score, 0)), 0, fullScore || 100)
+
+  return {
+    points,
+    losses: normalizeLosses(raw),
+    summary: String(raw?.summary || '').trim(),
+    tier: null,
+    total,
+    fullScore,
+    mode: 'rubric',
+  }
+}
+
 /* 批改固定用 deepseek-flash：中等思考强度、低温，减少发散 */
 export const GRADE_MODEL = 'deepseek-flash'
 export const GRADE_EFFORT = 'medium'
 export const GRADE_TEMPERATURE = 0.1
 
+export function hasRubric(payload) {
+  return Boolean(payload?.rubric && payload.rubric.kind === 'sub' && Array.isArray(payload.rubric.points) && payload.rubric.points.length)
+}
+
 export async function gradeAnswer(fetchImpl, apiKey, payload, opts = {}) {
+  const useRubric = hasRubric(payload)
   const raw = await chatJson(fetchImpl, apiKey, {
     model: opts.model || GRADE_MODEL,
-    system: GRADE_SYSTEM,
+    system: useRubric ? GRADE_RUBRIC_SYSTEM : GRADE_SYSTEM,
     user: buildGradeUser(payload),
     temperature: opts.temperature ?? GRADE_TEMPERATURE,
     reasoningEffort: opts.reasoningEffort ?? GRADE_EFFORT,
+    thinking: opts.thinking,
     maxTokens: 16000,
     timeoutMs: 240000,
   })
-  return normalizeGrade(raw, payload)
+  return useRubric ? normalizeRubricGrade(raw, payload) : normalizeGrade(raw, payload)
 }
 
-export default { GRADE_SYSTEM, GRADE_MODEL, GRADE_EFFORT, GRADE_TEMPERATURE, buildGradeUser, normalizeGrade, gradeAnswer }
+export default {
+  GRADE_SYSTEM,
+  GRADE_RUBRIC_SYSTEM,
+  GRADE_MODEL,
+  GRADE_EFFORT,
+  GRADE_TEMPERATURE,
+  buildGradeUser,
+  normalizeGrade,
+  normalizeRubricGrade,
+  hasRubric,
+  gradeAnswer,
+}

@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test tests/grid.test.mjs tests/doc.test.mjs",
+    "test": "node --test tests/grid.test.mjs tests/doc.test.mjs tests/rubric.test.mjs",
     "start": "vite build && electron .",
     "pack": "bash scripts/build-exe.sh"
   },

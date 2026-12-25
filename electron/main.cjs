@@ -247,11 +247,49 @@ ipcMain.handle('grades:add', async (_e, { bookId, qIndex, attempt }) => {
   return list
 })
 
+/** 首次批改某题时若答案库里还没有评分细则，就用标准答案生成一次并写回 answers/<bookId>.json 缓存 */
+async function ensureRubric(payload, settings) {
+  const { bookId, qIndex } = payload || {}
+  if (!bookId || qIndex == null) return payload
+  if (payload.rubric && (payload.rubric.kind === 'essay' || payload.rubric.points?.length)) return payload
+  const file = dataFile(answersDir(), bookId)
+  let doc
+  try {
+    doc = JSON.parse(await fs.readFile(file, 'utf8'))
+  } catch {
+    return payload
+  }
+  const key = String(qIndex)
+  const item = doc.items?.[key]
+  if (!item?.standardAnswer) return payload
+  if (!item.rubric || (!item.rubric.points?.length && item.rubric.kind !== 'essay')) {
+    try {
+      const { makeRubric } = await import('./rubric.mjs')
+      const fullScore = Number(payload.fullScore) || Number(item.fullScore) || 0
+      item.rubric = await makeRubric(fetch, settings.apiKey, {
+        title: payload.title || item.qTitle || item.title || '',
+        prompt: payload.prompt || '',
+        fullScore,
+        type: item.type || '',
+        standardAnswer: payload.standardAnswer || item.standardAnswer,
+        analysis: payload.analysis || item.analysis || '',
+      })
+      doc.items[key] = item
+      await fs.writeFile(file, JSON.stringify(doc), 'utf8')
+    } catch (err) {
+      console.warn('[rubric] 生成失败，本次按自由评阅：', err?.message || err)
+      return payload
+    }
+  }
+  return { ...payload, rubric: item.rubric }
+}
+
 ipcMain.handle('grade:run', async (_e, payload) => {
   const settings = await readSettings()
   if (!settings.apiKey) throw new Error('NO_API_KEY')
+  const p = await ensureRubric(payload, settings)
   const { gradeAnswer } = await import('./grade.mjs')
-  return await gradeAnswer(fetch, settings.apiKey, payload)
+  return await gradeAnswer(fetch, settings.apiKey, p)
 })
 
 /* ---------------- 文件 IPC ---------------- */

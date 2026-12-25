@@ -35,7 +35,7 @@ export function parseJsonLoose(content) {
 export async function chatJson(
   fetchImpl,
   apiKey,
-  { model = 'deepseek-chat', system, user, temperature = 0.2, maxTokens, reasoningEffort, timeoutMs = 240000, retries = 2 },
+  { model = 'deepseek-chat', system, user, temperature = 0.2, maxTokens, reasoningEffort, thinking, timeoutMs = 240000, retries = 2 },
 ) {
   const body = {
     model,
@@ -47,7 +47,9 @@ export async function chatJson(
     ],
   }
   if (maxTokens) body.max_tokens = maxTokens
-  if (reasoningEffort) body.reasoning_effort = reasoningEffort
+  if (thinking) body.thinking = thinking // 如 { type: 'disabled' } 关闭思考模式（此时 temperature 才生效）
+  // 思考模式关闭时不传 reasoning_effort
+  if (reasoningEffort && thinking?.type !== 'disabled') body.reasoning_effort = reasoningEffort
 
   let lastErr = null
   for (let attempt = 1; attempt <= Math.max(1, retries); attempt++) {

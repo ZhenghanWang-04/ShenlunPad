@@ -1022,6 +1022,18 @@ button, input, select, textarea { font-family: inherit; }
 .gr-tier b { font: 700 22px/1 var(--song); color: var(--accent); }
 .gr-tier span { font-size: 14px; color: var(--ink-2); }
 .gr-std { margin: 0; font: 400 14.5px/1.9 var(--song); color: var(--ink); white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border-radius: 10px; padding: 12px 14px; }
+/* 评分细则（本题固定采分点，可展开） */
+.gr-rubric summary { cursor: pointer; list-style: none; }
+.gr-rubric summary::-webkit-details-marker { display: none; }
+.gr-rubric summary h3 { margin: 0; }
+.gr-rub-sum::before { content: '▸'; color: var(--ink-3); font-size: 11px; margin-right: 6px; display: inline-block; vertical-align: 2px; }
+.gr-rubric details[open] .gr-rub-sum::before { content: '▾'; }
+.rub-list { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.rub { display: flex; gap: 10px; font-size: 13px; line-height: 1.75; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 8px 12px; }
+.rub-sc { flex: 0 0 44px; color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rub-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rub-req { color: var(--ink); word-break: break-word; }
+.rub-kw { color: var(--ink-3); font-size: 12px; }
 .gr-empty { margin: 0; color: var(--ink-3); font-size: 13px; }
 
 /* 关联材料高亮（批改丢分点 ↔ 左侧材料） */

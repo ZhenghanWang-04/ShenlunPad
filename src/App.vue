@@ -146,6 +146,7 @@
             :title="current?.grid?.title || ''"
             :standard-answer="currentAnswer?.standardAnswer || ''"
             :full-score="currentAnswer?.fullScore || reportAttempt.fullScore || 0"
+            :rubric="currentAnswer?.rubric || null"
             :active-loss="activeLoss"
             :grading="grading"
             @back="backToWrite"
@@ -1227,7 +1228,15 @@ async function grade() {
       analysis: ans.analysis || '',
       materials,
       answer,
+      rubric: ans.rubric ? JSON.parse(JSON.stringify(ans.rubric)) : null,
+      bookId: currentBookId.value,
+      qIndex: activeQ.value,
     })
+    // 首次批改时主进程会生成并缓存评分细则，这里重新读一下答案库以便结果页显示「评分细则」
+    if (!ans.rubric && api.loadAnswers) {
+      const fresh = await api.loadAnswers(currentBookId.value)
+      if (fresh?.items?.[String(activeQ.value)]?.rubric) answersDoc.value = fresh
+    }
     const attempt = {
       id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       at: Date.now(),

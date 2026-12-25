@@ -36,6 +36,24 @@
       <p class="gr-meta">{{ attempt.chars }} 字 · {{ fmtTime(attempt.at) }}</p>
     </section>
 
+    <!-- 评分细则（本题固定的采分点清单，可展开查看） -->
+    <section v-if="rubricPoints.length" class="gr-sec gr-rubric">
+      <details>
+        <summary class="gr-rub-sum">
+          <h3>评分细则 <span class="gr-hint">本题固定采分点 {{ rubricPoints.length }} 条 · 合计 {{ fmtScore(rubricSum) }} 分</span></h3>
+        </summary>
+        <ol class="rub-list">
+          <li v-for="p in rubricPoints" :key="p.id" class="rub">
+            <span class="rub-sc">{{ fmtScore(p.score) }} 分</span>
+            <span class="rub-body">
+              <span class="rub-req">{{ p.requirement }}</span>
+              <span v-if="p.keyword" class="rub-kw">关键词「{{ p.keyword }}」</span>
+            </span>
+          </li>
+        </ol>
+      </details>
+    </section>
+
     <!-- 2. 得分点分析（小题才有） -->
     <section v-if="!result.tier" class="gr-sec">
       <h3>得分点分析</h3>
@@ -113,12 +131,18 @@ const props = defineProps({
   fullScore: { type: Number, default: 0 },
   activeLoss: { type: Number, default: -1 },
   grading: { type: Boolean, default: false },
+  rubric: { type: Object, default: null },
 })
 defineEmits(['back', 'pick', 'locate', 'regrade'])
 
 const result = computed(() => props.attempt?.result || {})
 const points = computed(() => result.value.points || [])
 const losses = computed(() => result.value.losses || [])
+const rubricPoints = computed(() => {
+  const r = props.rubric
+  return r && r.kind === 'sub' && Array.isArray(r.points) ? r.points : []
+})
+const rubricSum = computed(() => rubricPoints.value.reduce((s, p) => s + (Number(p.score) || 0), 0))
 
 function fmtScore(n) {
   const v = Number(n)
