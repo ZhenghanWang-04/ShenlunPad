@@ -216,9 +216,10 @@ export function normalizeRubricGrade(raw, payload) {
   }
 }
 
-/* 批改固定用 deepseek-flash：中等思考强度、低温，减少发散 */
+/* 批改固定用 deepseek-flash：思考模式默认开，强度用 high（官方映射 medium/high/xhigh 都归到这一档，写 high 更直白，判得严）
+   注：思考模式下 temperature 不生效，保留字段只为关思考时的兑底 */
 export const GRADE_MODEL = 'deepseek-flash'
-export const GRADE_EFFORT = 'medium'
+export const GRADE_EFFORT = 'high'
 export const GRADE_TEMPERATURE = 0.1
 
 export function hasRubric(payload) {
