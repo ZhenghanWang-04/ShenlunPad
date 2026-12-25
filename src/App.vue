@@ -187,6 +187,7 @@
               @update:model-value="(v) => onGridUpdate(current.grid.index, v)"
               @grade="grade"
               @history="openHistory"
+              @paste-answer="openAnswerEditor"
             />
           </template>
           <p v-else class="empty-tip">还没有题目。<br />点左侧「导入题本」解析 PDF，或点左侧「＋」手写一道。</p>
@@ -274,7 +275,7 @@
         <div class="modal-t">设置 · AI 解析</div>
         <p class="modal-note">
           导入题本 / 答案本时先用 DeepSeek OCR 识别 PDF，再整理成「题目 / 要求 / 材料 / 字数」（这里选导入用模型）；
-          AI 批改固定用 deepseek-flash（中等思考强度、低温度）。Key 只存在本机。
+          AI 批改固定用 deepseek-flash（思考强度 high）。Key 只存在本机。
         </p>
         <label class="field">
           <span>API Key</span>
@@ -291,6 +292,32 @@
         <div class="modal-a">
           <button class="btn" @click="settingsOpen = false">取消</button>
           <button class="btn primary" @click="saveSettings">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 单题标准答案：手动粘贴 -->
+    <div v-if="answerEditor" class="modal-mask" @click.self="answerEditor = null">
+      <div class="modal wide">
+        <div class="modal-t">粘贴本题标准答案</div>
+        <p class="modal-note">
+          {{ current?.grid?.title || '当前题目' }} · 只保存在本机答案库；保存后本题就能批改（第一次批改会按这份答案生成评分细则）。
+        </p>
+        <label class="field">
+          <span>满分</span>
+          <input v-model.number="answerEditor.fullScore" type="number" min="1" max="100" placeholder="如 20" />
+        </label>
+        <label class="field col">
+          <span>标准答案（必填）</span>
+          <textarea v-model="answerEditor.standardAnswer" rows="11" placeholder="把标准答案粘贴到这里（分条复制也行，保持原样即可）"></textarea>
+        </label>
+        <label class="field col">
+          <span>解析 / 材料逻辑（可留空，批改时作参考）</span>
+          <textarea v-model="answerEditor.analysis" rows="4" placeholder="有机构解析可以一并粘贴，没有就留空"></textarea>
+        </label>
+        <div class="modal-a">
+          <button class="btn" @click="answerEditor = null">取消</button>
+          <button class="btn primary" :disabled="savingAnswer" @click="saveManualAnswer">{{ savingAnswer ? '保存中…' : '保存' }}</button>
         </div>
       </div>
     </div>
@@ -346,6 +373,8 @@ const navHover = ref(false) // 目录：悬停浮层展开
 const openBooks = ref({}) // 题本库里各题本的展开状态 id -> bool
 const outlineCache = ref({}) // 旧题本缺 outline 时补读出来的目录
 const askGrid = ref(null)
+const answerEditor = ref(null)
+const savingAnswer = ref(false)
 
 /* 批改：标准答案库 + 批改记录 */
 const viewMode = ref('write') // 'write' 作答页 | 'grade' 批改结果页（替代右侧方格区）
@@ -1325,6 +1354,54 @@ async function importAnswers() {
     off?.()
     importing.value = null
     progressPct.value = 0
+  }
+}
+
+/* ---------------- 单题标准答案（手动粘贴） ---------------- */
+
+function openAnswerEditor() {
+  if (!current.value) return
+  if (!currentBookId.value) return flash('先保存题本，再粘贴答案')
+  const ans = currentAnswer.value
+  const promptText = (current.value.prompt?.block.lines || []).join('\n')
+  answerEditor.value = {
+    fullScore: Number(ans?.fullScore) || parseFullScore(promptText) || 0,
+    standardAnswer: ans?.standardAnswer || '',
+    analysis: ans?.analysis || '',
+  }
+}
+
+async function saveManualAnswer() {
+  const api = window.api
+  const ed = answerEditor.value
+  if (!ed) return
+  if (!api?.setAnswer) return flash('浏览器模式不支持，请用桌面版')
+  if (!currentBookId.value) return flash('先保存题本，再粘贴答案')
+  const text = String(ed.standardAnswer || '').trim()
+  if (!text) return flash('请先粘贴标准答案')
+  const fullScore = Number(ed.fullScore) || 0
+  if (!(fullScore > 0 && fullScore <= 100)) return flash('请填写满分（1~100）')
+  savingAnswer.value = true
+  try {
+    const item = {
+      qTitle: current.value.grid.title || '',
+      title: current.value.grid.title || '',
+      fullScore,
+      type: '手动录入',
+      standardAnswer: text,
+      analysis: String(ed.analysis || '').trim(),
+    }
+    const doc = await api.setAnswer({ bookId: currentBookId.value, qIndex: activeQ.value, item })
+    answersDoc.value = doc || {
+      ...(answersDoc.value || {}),
+      items: { ...(answersDoc.value?.items || {}), [String(activeQ.value)]: { ...item, manual: true } },
+    }
+    answerEditor.value = null
+    flash('已保存本题标准答案，可以批改了')
+  } catch (err) {
+    flash('保存失败：' + String(err?.message || err).slice(0, 90))
+  } finally {
+    savingAnswer.value = false
   }
 }
 

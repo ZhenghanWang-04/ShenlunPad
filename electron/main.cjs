@@ -214,6 +214,42 @@ ipcMain.handle('answers:import', async (e, { filePath, bookId, outline, withAi =
   }
 })
 
+ipcMain.handle('answers:set', async (_e, { bookId, qIndex, item }) => {
+  if (!bookId || qIndex == null) throw new Error('缺少题本或题号')
+  const text = String(item?.standardAnswer || '').trim()
+  if (!text) throw new Error('标准答案不能为空')
+  await fs.mkdir(answersDir(), { recursive: true })
+  const file = dataFile(answersDir(), bookId)
+  let doc = { bookId, source: '手动粘贴', importedAt: Date.now(), count: 0, items: {} }
+  try {
+    doc = JSON.parse(await fs.readFile(file, 'utf8'))
+    doc.items = doc.items || {}
+  } catch {
+    /* 新文件 */
+  }
+  const key = String(qIndex)
+  const prev = doc.items[key] || {}
+  const next = {
+    ...prev,
+    qTitle: item.qTitle || prev.qTitle || '',
+    title: item.title || prev.title || item.qTitle || '',
+    fullScore: Number(item.fullScore) || Number(prev.fullScore) || 0,
+    type: item.type || prev.type || '手动录入',
+    standardAnswer: text,
+    analysis: String(item.analysis ?? prev.analysis ?? '').trim(),
+    manual: true,
+    updatedAt: Date.now(),
+  }
+  // 标准答案改了就作废旧评分细则（下次批改按新答案重新生成）
+  if (prev.standardAnswer && prev.standardAnswer !== text) next.rubric = null
+  else if (prev.rubric) next.rubric = prev.rubric
+  doc.items[key] = next
+  doc.count = Object.keys(doc.items).length
+  doc.updatedAt = Date.now()
+  await fs.writeFile(file, JSON.stringify(doc), 'utf8')
+  return doc
+})
+
 ipcMain.handle('answers:load', async (_e, bookId) => {
   try {
     return JSON.parse(await fs.readFile(dataFile(answersDir(), bookId), 'utf8'))

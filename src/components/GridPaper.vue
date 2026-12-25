@@ -55,7 +55,18 @@
       <span v-if="!focused" class="tip">点方格开始写</span>
       <span v-else class="tip">{{ page + 1 }} / {{ pageCount }} 页 · 一格一字，写完自动跳格</span>
       <span class="grow"></span>
-      <span v-if="!canGrade" class="tip nostd" title="这道题还没有标准答案：先点左侧「导入答案本」解析它的答案 PDF">无标准答案</span>
+      <span
+        v-if="!canGrade"
+        class="tip nostd"
+        title="这道题还没有标准答案：可以点「粘贴答案」手动粘贴，或点左侧「导入答案本」解析答案 PDF"
+      >无标准答案</span>
+      <button
+        v-if="!canGrade"
+        class="btn tiny paste-ans-btn"
+        title="自己复制一份标准答案粘贴进来（只存本机，保存在这道题下）"
+        @mousedown.prevent
+        @click="emit('paste-answer')"
+      >粘贴答案</button>
       <button
         v-if="historyCount"
         class="btn tiny hist-btn"
@@ -103,7 +114,7 @@ const props = defineProps({
   historyCount: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['update:modelValue', 'grade', 'history'])
+const emit = defineEmits(['update:modelValue', 'grade', 'history', 'paste-answer'])
 
 const wrapEl = ref(null)
 const canvasEl = ref(null)

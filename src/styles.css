@@ -521,6 +521,7 @@ button, input, select, textarea { font-family: inherit; }
   border: 1px solid var(--line);
 }
 .modal-t { font: 600 15px var(--hei); margin-bottom: 12px; color: var(--ink); }
+.modal.wide { width: 620px; }
 .modal-q {
   font-family: var(--kai); color: var(--ink-2); font-size: 13px;
   margin-bottom: 12px; padding: 8px 10px;
@@ -542,6 +543,8 @@ button, input, select, textarea { font-family: inherit; }
 .modal textarea { resize: vertical; margin-bottom: 4px; font-family: var(--kai); font-size: 13.5px; line-height: 1.8; }
 .field { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
 .field span { width: 44px; font-size: 12.5px; color: var(--ink-2); }
+.field.col { display: block; }
+.field.col span { display: block; width: auto; margin-bottom: 6px; }
 .modal-a { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal-note { font-size: 12.5px; color: var(--ink-2); line-height: 1.75; margin: 0 0 14px; }
 .modal-note.err { color: #b3261e; font-family: var(--kai); word-break: break-all; }

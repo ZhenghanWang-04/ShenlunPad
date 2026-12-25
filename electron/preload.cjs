@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('api', {
   pickAnswerPdf: () => ipcRenderer.invoke('answers:pick'),
   importAnswers: (payload) => ipcRenderer.invoke('answers:import', payload),
   loadAnswers: (bookId) => ipcRenderer.invoke('answers:load', bookId),
+  setAnswer: (payload) => ipcRenderer.invoke('answers:set', payload),
   loadGrades: (bookId) => ipcRenderer.invoke('grades:load', bookId),
   addGrade: (payload) => ipcRenderer.invoke('grades:add', payload),
   gradeRun: (payload) => ipcRenderer.invoke('grade:run', payload),
