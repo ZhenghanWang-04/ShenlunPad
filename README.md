@@ -55,6 +55,10 @@ Windows 本地写作工具：左边读材料做标注，右边在红方格答题
 - 高亮 / 加粗 / 批注**不写进这个文件**，存在同名 `.anno.json` 里，所以正文永远是干净文字
 - 导入过的题本存在 `%APPDATA%\shenlun-pad\books\`；API Key 只存在本机 `%APPDATA%\shenlun-pad\settings.json`，不会上传或写进代码
 
+## 系统截图
+<img width="2156" height="1436" alt="image" src="https://github.com/user-attachments/assets/d2eae308-5fe0-46b5-a672-f0a180beb230" />
+
+
 ## 开发
 
 ```bash
