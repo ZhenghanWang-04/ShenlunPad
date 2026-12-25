@@ -963,3 +963,8 @@ button, input, select, textarea { font-family: inherit; }
 /* ---------------- 格纸选区 / 复制按钮 ---------------- */
 .cell.tok.sel { background: rgba(192, 65, 45, .16); color: #7e2a1b; }
 .paper-foot .copy-btn { flex: 0 0 auto; }
+
+/* ---------------- 便签：拖动把手 ---------------- */
+.scratch-head { cursor: move; user-select: none; }
+.scratch-head button { cursor: pointer; }
+.scratch textarea::placeholder { color: var(--ink-3); opacity: .6; }

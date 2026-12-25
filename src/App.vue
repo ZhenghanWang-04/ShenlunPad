@@ -180,8 +180,8 @@
     </footer>
 
     <!-- 便签草稿 -->
-    <aside v-if="scratchOpen" class="scratch">
-      <div class="scratch-head">
+    <aside v-if="scratchOpen" class="scratch" :style="scratchStyle">
+      <div class="scratch-head" title="按住拖动" @mousedown="startScratchDrag">
         <span>便签</span>
         <span class="grow"></span>
         <button class="btn tiny ghost" title="收起" @click="scratchOpen = false">✕</button>
@@ -190,7 +190,7 @@
         ref="scratchEl"
         v-model="scratch"
         spellcheck="false"
-        placeholder="随手打草稿…&#10;选中一段文字，点「转入格纸」"
+        autocomplete="off"
       ></textarea>
       <div class="scratch-foot">
         <span class="hint">{{ scratch.length }} 字</span>
@@ -321,6 +321,60 @@ const askGrid = ref(null)
 const scratchOpen = ref(false)
 const scratch = ref(localStorage.getItem('shenlun.scratch') || '')
 const scratchEl = ref(null)
+
+/* 便签：自由拖动 + 记住位置 */
+const SCRATCH_W = 330
+const SCRATCH_H = 310
+const scratchPos = ref(null)
+try {
+  const p = JSON.parse(localStorage.getItem('shenlun.scratchPos') || 'null')
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) scratchPos.value = { x: p.x, y: p.y }
+} catch {
+  scratchPos.value = null
+}
+
+function clampScratch(x, y) {
+  return {
+    x: Math.max(4, Math.min(x, window.innerWidth - SCRATCH_W - 4)),
+    y: Math.max(40, Math.min(y, window.innerHeight - SCRATCH_H - 4)),
+  }
+}
+
+const scratchStyle = computed(() => {
+  if (!scratchPos.value) return null
+  const c = clampScratch(scratchPos.value.x, scratchPos.value.y)
+  return { left: c.x + 'px', top: c.y + 'px', right: 'auto', bottom: 'auto' }
+})
+
+let scratchDrag = null
+function startScratchDrag(e) {
+  if (e.button !== 0) return
+  if (e.target.closest('button')) return
+  const el = e.currentTarget.closest('.scratch')
+  if (!el) return
+  const r = el.getBoundingClientRect()
+  scratchDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top }
+  scratchPos.value = { x: r.left, y: r.top }
+  e.preventDefault()
+  window.addEventListener('mousemove', onScratchDragMove)
+  window.addEventListener('mouseup', endScratchDrag)
+  document.body.style.userSelect = 'none'
+}
+function onScratchDragMove(e) {
+  if (!scratchDrag) return
+  scratchPos.value = clampScratch(e.clientX - scratchDrag.dx, e.clientY - scratchDrag.dy)
+}
+function endScratchDrag() {
+  scratchDrag = null
+  window.removeEventListener('mousemove', onScratchDragMove)
+  window.removeEventListener('mouseup', endScratchDrag)
+  document.body.style.userSelect = ''
+  if (scratchPos.value) {
+    const c = clampScratch(scratchPos.value.x, scratchPos.value.y)
+    scratchPos.value = c
+    localStorage.setItem('shenlun.scratchPos', JSON.stringify(c))
+  }
+}
 const isMax = ref(false)
 watch(scratch, (v) => localStorage.setItem('shenlun.scratch', v))
 
@@ -543,7 +597,10 @@ function touch() {
 }
 function toggleScratch() {
   scratchOpen.value = !scratchOpen.value
-  if (scratchOpen.value) nextTick(() => scratchEl.value?.focus())
+  if (scratchOpen.value) {
+    if (scratchPos.value) scratchPos.value = clampScratch(scratchPos.value.x, scratchPos.value.y)
+    nextTick(() => scratchEl.value?.focus())
+  }
 }
 
 function flash(msg) {
