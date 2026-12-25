@@ -232,7 +232,7 @@ export const ANSWER_SYSTEM = `你是申论答案本整理助手。用户给你�
 export async function structureAnswer(fetchImpl, apiKey, sec, opts = {}) {
   const model = opts.model || 'deepseek-chat'
   const user = `【题干】\n${String(sec.questionText || sec.title || '').slice(0, 2000)}\n\n【解析原稿】\n${sec.rawAnswer}`
-  const raw = await chatJson(fetchImpl, apiKey, { model, system: ANSWER_SYSTEM, user, temperature: 0, maxTokens: 3000 })
+  const raw = await chatJson(fetchImpl, apiKey, { model, system: ANSWER_SYSTEM, user, temperature: 0, maxTokens: 8000 })
   const text = String(raw.standardAnswer || '').trim()
   // 内容保真自检：长度偏离过大或为空时退回本地清理结果
   const strip = (s) => s.replace(/\s/g, '')

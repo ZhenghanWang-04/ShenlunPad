@@ -11,8 +11,9 @@ const OCR_ENDPOINT = 'https://api.deepseek.com/v1/tools/ocr'
 /** 把 OCR 返回的 markdown/HTML 片段整理成纯文本：去掉转义、把 HTML 表格摊平 */
 export function cleanOcrText(raw) {
   let t = String(raw || '')
-  // OCR 偶尔会带布局标记 <｜ref｜>…<｜/ref｜>，直接删掉
+  // OCR 逐页识别时可能带布局标记 <｜ref｜>…<｜/ref｜> 及坐标 [[x1,y1,x2,y2]]，直接删掉
   t = t.replace(/<｜[^>]*?｜>/g, '')
+  t = t.replace(/\[\[\s*\d+(?:\s*,\s*\d+){3}\s*\]\]/g, '')
   // LaTeX 风格转义：\( \) \% \_ …
   t = t.replace(/\\([\\()\[\]{}%_*#+.!~|>$])/g, '$1')
   // HTML 表格（参考答案常用表格排版）→ 每行一段，单元格用空格分隔
@@ -91,7 +92,9 @@ export async function ocrPdf(fetchImpl, apiKey, filePath, fs, opts = {}) {
   }
   const list = Array.isArray(json.pages) ? json.pages : []
   const pages = list.map((p) => ({ index: Number(p.index) + 1, text: cleanOcrText(p.text || '') }))
-  return { pages, pageCount: Number(json.page_count) || pages.length, usage: json.usage || null }
+  // 单页输出达到上限时 finish_reason='length'，该页文字不完整，调用方可用本地文字层补
+  const truncated = list.filter((p) => p.finish_reason && p.finish_reason !== 'stop').map((p) => Number(p.index) + 1)
+  return { pages, pageCount: Number(json.page_count) || pages.length, usage: json.usage || null, truncated }
 }
 
 export default { ocrPdf, cleanOcrText }

@@ -220,6 +220,7 @@ export async function structureChunk(fetchImpl, apiKey, text, opts = {}) {
   const body = {
     model,
     temperature: 0,
+    max_tokens: 8000,
     response_format: { type: 'json_object' },
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
@@ -241,11 +242,15 @@ export async function structureChunk(fetchImpl, apiKey, text, opts = {}) {
     throw new Error(`DeepSeek ${res.status}: ${detail.slice(0, 300)}`)
   }
   const json = await res.json()
-  const content = json.choices?.[0]?.message?.content || '{}'
+  const choice = json.choices?.[0]
+  const content = String(choice?.message?.content || '').trim()
+  // JSON Output 失败时官方会把内容替换成空格：content 为空要当失败（单题回落规则切分）
+  if (!content) throw new Error('模型返回为空（JSON 输出未能生成）')
   let parsed
   try {
     parsed = JSON.parse(content)
   } catch {
+    if (choice?.finish_reason === 'length') throw new Error('模型输出被截断')
     const m = content.match(/\{[\s\S]*\}/)
     parsed = m ? JSON.parse(m[0]) : { questions: [] }
   }

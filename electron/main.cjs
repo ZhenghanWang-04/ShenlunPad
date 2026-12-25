@@ -109,8 +109,23 @@ async function readPdfPages(send, apiKey, filePath, pdfjs, extractPages) {
     send({ stage: 'ocr', done: 0, total: 0 })
     try {
       const r = await ocrPdf(fetch, apiKey, filePath, fs)
+      let pages = r.pages
+      if (r.truncated && r.truncated.length) {
+        // OCR 个别页输出超长被截断（finish_reason=length）：尝试用本地文字层补这几页
+        try {
+          const local = await extractPages(pdfjs, filePath, fs)
+          const byIdx = new Map(local.map((p) => [p.index, p]))
+          pages = pages.map((p) => {
+            if (!r.truncated.includes(p.index)) return p
+            const lp = byIdx.get(p.index)
+            return lp && lp.text && lp.text.trim().length > 30 ? { ...p, text: lp.text } : p
+          })
+        } catch {
+          /* 本地也没有文字层（扫描版）：保留 OCR 结果 */
+        }
+      }
       send({ stage: 'ocr', done: r.pageCount, total: r.pageCount })
-      return r.pages
+      return pages
     } catch (err) {
       send({ stage: 'ocr', done: 0, total: 0, error: String(err?.message || err).slice(0, 100) })
     }
