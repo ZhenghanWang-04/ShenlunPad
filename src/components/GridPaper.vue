@@ -13,7 +13,7 @@
     </div>
 
     <div ref="wrapEl" class="paper-body" @mousedown="onGridMouseDown">
-      <div class="grid-canvas">
+      <div ref="canvasEl" class="grid-canvas">
         <div
           v-for="(line, li) in pageRows"
           :key="page + '-' + li"
@@ -81,6 +81,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue'])
 
 const wrapEl = ref(null)
+const canvasEl = ref(null)
 const taEl = ref(null)
 const cellSize = ref(30)
 const composing = ref(false)
@@ -92,7 +93,7 @@ const page = ref(0)
 const selRange = ref({ start: 0, end: 0 })
 const copied = ref(false)
 let copyTimer = 0
-let dragAnchor = 0
+let dragAnchor = { start: 0, end: 0 }
 let dragOn = false
 
 const rows = computed(() => Math.max(1, Math.ceil(props.chars / props.cols)))
@@ -288,10 +289,11 @@ function posToOffsetEnd(row, col) {
 
 /** 鼠标位置 → 当前页的 (行, 列) */
 function cellAt(clientX, clientY) {
-  const el = wrapEl.value
+  // 以格纸画布（.grid-canvas）为原点：.paper-body 有 padding，用它的 rect 会把列算偏一格、选不到第一列
+  const el = canvasEl.value || wrapEl.value
   const rect = el.getBoundingClientRect()
-  const x = clientX - rect.left + el.scrollLeft
-  const y = clientY - rect.top + el.scrollTop
+  const x = clientX - rect.left
+  const y = clientY - rect.top
   const localRow = Math.max(0, Math.min(props.rowsPerPage - 1, Math.floor(y / cellSize.value)))
   const col = Math.max(0, Math.min(props.cols - 1, Math.floor(x / cellSize.value)))
   return { row: pageStart.value + localRow, col }
@@ -305,9 +307,9 @@ function onGridMouseDown(e) {
   const ta = taEl.value
   ta.focus()
   const { row, col } = cellAt(e.clientX, e.clientY)
-  dragAnchor = posToOffset(row, col)
+  dragAnchor = { start: posToOffset(row, col), end: posToOffsetEnd(row, col) }
   dragOn = true
-  ta.setSelectionRange(dragAnchor, dragAnchor)
+  ta.setSelectionRange(dragAnchor.start, dragAnchor.start)
   syncCaret()
   window.addEventListener('mousemove', onDragMove)
   window.addEventListener('mouseup', onDragEnd)
@@ -317,9 +319,21 @@ function onDragMove(e) {
   if (!dragOn || !taEl.value) return
   const ta = taEl.value
   const { row, col } = cellAt(e.clientX, e.clientY)
-  const off = posToOffsetEnd(row, col)
-  const a = Math.min(dragAnchor, off)
-  const b = Math.max(dragAnchor, off)
+  const curStart = posToOffset(row, col)
+  const curEnd = posToOffsetEnd(row, col)
+  // 按格子整体选：往右拖选到当前格末尾，往回拖从当前格开头选到按下格末尾（首尾格都含）
+  let a
+  let b
+  if (curStart >= dragAnchor.end) {
+    a = dragAnchor.start
+    b = curEnd
+  } else if (curEnd <= dragAnchor.start) {
+    a = curStart
+    b = dragAnchor.end
+  } else {
+    a = dragAnchor.start
+    b = dragAnchor.end
+  }
   ta.setSelectionRange(a, b)
   syncCaret()
 }
