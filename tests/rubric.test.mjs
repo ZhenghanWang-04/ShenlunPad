@@ -69,6 +69,42 @@ test('细则批改：越界分数被截到上限、重复条目只取一次、�
   assert.equal(g.losses.length, 1)
 })
 
+test('0.5 分条目：部分命中的 0.3 分不被吸附成满档；其它分值部分分仍是一半', () => {
+  const payload = {
+    fullScore: 3.5,
+    rubric: {
+      kind: 'sub',
+      points: [
+        { id: 'R1', score: 0.5, keyword: '约定分期', requirement: '约定分期缴纳罚款' },
+        { id: 'R2', score: 0.5, keyword: '公开听证', requirement: '举行公开听证会' },
+        { id: 'R3', score: 2, keyword: '白名单', requirement: '建立白名单' },
+        { id: 'R4', score: 0.5, keyword: '安静期', requirement: '落实企业安静期' },
+      ],
+    },
+  }
+  const raw = {
+    items: [
+      { id: 'R1', score: 0.3, quote: '分期缴纳罚款', keyword: '分期缴纳罚款', comment: '缺“约定”给部分分' },
+      { id: 'R2', score: 0.5, quote: '公开听证', keyword: '公开听证', comment: '完整' },
+      { id: 'R3', score: 1, quote: '白名单', keyword: '白名单', comment: '缺限定词' },
+      { id: 'R4', score: 0, quote: '', keyword: '', comment: '未写' },
+    ],
+    losses: [],
+    summary: '',
+  }
+  const g = normalizeRubricGrade(raw, payload)
+  assert.deepEqual(g.points.map((p) => [p.id, p.score]), [
+    ['R1', 0.3],
+    ['R2', 0.5],
+    ['R3', 1],
+  ])
+  assert.equal(g.total, 1.8) // 0.3 + 0.5 + 1，保留 0.1 分精度
+  // 模型给 0.3 但旧逻辑四舍五入到 0.5 时会变成满档，这里必须保持 0.3
+  const g2 = normalizeRubricGrade({ items: [{ id: 'R4', score: 0.3 }] }, payload)
+  assert.equal(g2.points[0].score, 0.3)
+  assert.equal(g2.total, 0.3)
+})
+
 test('细则批改：作答全没写 → 0 分而不是漏判异常', () => {
   const payload = { fullScore: 10, rubric: { kind: 'sub', points: [{ id: 'R1', score: 5, requirement: 'a' }, { id: 'R2', score: 5, requirement: 'b' }] } }
   const g = normalizeRubricGrade({ items: [{ id: 'R1', score: 0 }, { id: 'R2', score: 0 }], losses: [], summary: '' }, payload)

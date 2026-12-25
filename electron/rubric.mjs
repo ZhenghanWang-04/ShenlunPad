@@ -12,7 +12,7 @@ export const RUBRIC_SYSTEM = `你是申论阅卷组的评分细则制定人。�
 
 【制定规则】
 1. 每个采分点只放一个得分要素（一个核心对象 + 动作，可带其限定词），不要把两个独立要素合并成一条（不要用「并体现」「并说明」「同时」连接两个不同的对象/做法/结果）；标准答案里并列的独立要素就拆成多条。每条只判断这一个要素有没有写到。
-2. 采分点 5~14 条，每条 1~4 分（0.5 的倍数），所有采分点分值合计必须严格等于【分值】。
+2. 采分点 5~14 条，每条 0.5~4 分（0.5 的倍数），所有采分点分值合计必须严格等于【分值】。
 3. 每条字段：
    - requirement：评分要求，写清「达到完全命中必须体现什么」：核心对象、核心动作、限定词。只写要求，不要写扣分档说明（部分分由阅卷规则统一按半分处理）；
    - keyword：核心关键词（3~10 字，体现核心对象+动作）；
@@ -54,7 +54,7 @@ export function normalizeRubric(raw, fullScore) {
 
   let pts = (Array.isArray(raw?.points) ? raw.points : [])
     .map((p) => ({
-      score: Math.max(1, Math.min(10, half(num(p?.score, 1) || 1))),
+      score: Math.max(0.5, Math.min(10, half(num(p?.score, 0.5) || 0.5))),
       requirement: String(p?.requirement || p?.criteria || p?.desc || '').trim(),
       keyword: String(p?.keyword || '').trim(),
       source: String(p?.source || '').trim(),

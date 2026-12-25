@@ -44,8 +44,9 @@ export const GRADE_RUBRIC_SYSTEM = `你是一名严格、专业的申论阅卷�
 1. 【评分细则】是本题打分的唯一依据：只能逐条判 R1..Rn，不得新增、删除、合并条目，也不得改动每条的分值上限。
 2. 每条只能给三档分数（不得给其他分值）：
    - 完全命中：核心对象 + 核心动作 + 限定词齐全，给该条满分上限；
-   - 部分命中：缺限定词、对象不全、核心动作缺失或表述模糊，给该条分值的一半（若一半不在 0.5 分档上，四舍五入到 0.5 分档）；
+   - 部分命中：缺限定词、对象不全、核心动作缺失或表述模糊，给该条分值的一半（该条满分为 0.5 分时给 0.3 分；其他分值给一半，不在 0.5 分档上就向下取到 0.5 分档）；
    - 未命中：作答里没有写到，给 0。
+   自检：只要你在 comment 里指出作答「缺 / 漏 / 未写 / 不完整 / 笼统 / 不准确」，这一条就不能给满分，最多给部分分（0.5 分条目给 0.3）。
 3. items 列出全部细则条目（含 0 分的），每条只出现一次，字段：
    - id：细则编号（如 "R1"）；
    - score：该条得分；
@@ -112,6 +113,10 @@ function fmtNum(v) {
   const n = Number(v)
   return Number.isInteger(n) ? String(n) : n.toFixed(1)
 }
+/** 保留 1 位小数（0.1 分精度，用于 0.5 分条目部分分 0.3） */
+function round1(v) {
+  return Math.round(v * 10) / 10
+}
 
 function normalizeLosses(raw) {
   return (Array.isArray(raw?.losses) ? raw.losses : [])
@@ -177,8 +182,9 @@ export function normalizeRubricGrade(raw, payload) {
     byId.set(id, it)
   }
 
-  // 每条只允许三档：满分 / 半分 / 0（模型即使给了别的分值也折算回这三档，保证口径统一）
-  const partialOf = (max) => Math.max(0.5, Math.floor((max / 2) * 2) / 2)
+  // 每条只允许三档：满分 / 部分分 / 0（模型即使给了别的分值也折算回这三档，保证口径统一）
+  // 部分分：满分为 0.5 分的条目给 0.3（关键词对、缺限定词/环节时只扣一点点），其它分值给一半
+  const partialOf = (max) => (max <= 0.5 ? 0.3 : Math.max(0.5, Math.floor((max / 2) * 2) / 2))
   const snap = (raw, max) => {
     if (max <= 0) return 0
     if (raw >= max * 0.75) return max
@@ -191,7 +197,7 @@ export function normalizeRubricGrade(raw, payload) {
     const r = byId.get(String(rp.id).trim().toUpperCase())
     if (!r) continue
     const maxS = num(rp.score, 0)
-    const raw = clamp(half(num(r.score, 0)), 0, maxS)
+    const raw = clamp(round1(num(r.score, 0)), 0, maxS)
     const sc = snap(raw, maxS)
     if (sc <= 0) continue
     points.push({
@@ -203,7 +209,7 @@ export function normalizeRubricGrade(raw, payload) {
     })
   }
 
-  const total = clamp(half(points.reduce((s, p) => s + p.score, 0)), 0, fullScore || 100)
+  const total = clamp(round1(points.reduce((s, p) => s + p.score, 0)), 0, fullScore || 100)
 
   return {
     points,
