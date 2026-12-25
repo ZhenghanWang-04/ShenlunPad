@@ -28,6 +28,9 @@
         <button class="railbtn" title="导入题本 PDF" @click="importPdf">
           <svg viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M8 9l4 4 4-4"/><path d="M4 16v3h16v-3"/></svg>
         </button>
+        <button class="railbtn" title="导入答案本 PDF（给当前题本配标准答案）" @click="importAnswers">
+          <svg viewBox="0 0 24 24"><path d="M6 3.5h9l4 4v13H6z"/><path d="M9.5 13.2l2.2 2.2 4-4.4"/></svg>
+        </button>
         <button class="railbtn" title="新建题目" @click="askGrid = { title: '', chars: 200, prompt: '' }">
           <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
         </button>
@@ -117,6 +120,7 @@
             :annos="annosOf(m.index)"
             :compact="true"
             :sel="selFor(m.index)"
+            :highlights="marksFor(m.index)"
             @update="(lines) => onTextUpdate(m.index, lines)"
             @select="(s) => selectInBlock(s, m.index)"
             @mark="(kind) => mark(kind)"
@@ -134,7 +138,23 @@
 
       <!-- 右：题目 + 格纸 -->
       <section class="pane pane-ans" :style="{ flex: `${100 - matRatio} 1 0%` }">
-        <div class="pane-scroll ans-scroll">
+        <div v-if="viewMode === 'grade' && reportAttempt" class="pane-scroll ans-scroll grade-scroll">
+          <GradeReport
+            :attempt="reportAttempt"
+            :attempts="currentGrades"
+            :attempt-index="reportIdx"
+            :title="current?.grid?.title || ''"
+            :standard-answer="currentAnswer?.standardAnswer || ''"
+            :full-score="currentAnswer?.fullScore || reportAttempt.fullScore || 0"
+            :active-loss="activeLoss"
+            :grading="grading"
+            @back="backToWrite"
+            @pick="selectAttempt"
+            @locate="focusLoss"
+            @regrade="grade"
+          />
+        </div>
+        <div v-else class="pane-scroll ans-scroll">
           <template v-if="current">
             <div class="q-head">
               <MaterialPane
@@ -160,7 +180,12 @@
               :cols="current.grid.attrs.cols"
               :chars="current.grid.attrs.chars"
               :indent="current.grid.attrs.indent"
+              :can-grade="canGrade"
+              :grading="grading"
+              :history-count="currentGrades.length"
               @update:model-value="(v) => onGridUpdate(current.grid.index, v)"
+              @grade="grade"
+              @history="openHistory"
             />
           </template>
           <p v-else class="empty-tip">还没有题目。<br />点左侧「导入题本」解析 PDF，或点左侧「＋」手写一道。</p>
@@ -281,7 +306,7 @@
     <!-- 导入进度 -->
     <div v-if="importing" class="modal-mask">
       <div class="modal">
-        <div class="modal-t">正在解析题本</div>
+        <div class="modal-t">{{ importing.kind === 'answer' ? '正在解析答案本' : '正在解析题本' }}</div>
         <p class="modal-note">{{ importing.name }}</p>
         <div class="progress">
           <div class="bar" :style="{ width: progressPct + '%' }"></div>
@@ -298,6 +323,7 @@ import { parseDoc, serializeDoc, questionsToBlocks } from './lib/doc.js'
 import { cellCount } from './lib/grid.js'
 import MaterialPane from './components/MaterialPane.vue'
 import GridPaper from './components/GridPaper.vue'
+import GradeReport from './components/GradeReport.vue'
 
 const colors = ['红', '蓝', '绿', '橙', '紫', '黑']
 const colorPick = ref('红')
@@ -317,6 +343,14 @@ const navHover = ref(false) // 目录：悬停浮层展开
 const openBooks = ref({}) // 题本库里各题本的展开状态 id -> bool
 const outlineCache = ref({}) // 旧题本缺 outline 时补读出来的目录
 const askGrid = ref(null)
+
+/* 批改：标准答案库 + 批改记录 */
+const viewMode = ref('write') // 'write' 作答页 | 'grade' 批改结果页（替代右侧方格区）
+const answersDoc = ref(null) // answers/<bookId>.json：{ items: { 题号: { standardAnswer, fullScore, ... } } }
+const gradesDoc = ref({ items: {} }) // grades/<bookId>.json：每道题最近 3 次作答与批改结果
+const grading = ref(false)
+const reportIdx = ref(0)
+const activeLoss = ref(-1)
 
 const scratchOpen = ref(false)
 const scratch = ref(localStorage.getItem('shenlun.scratch') || '')
@@ -516,6 +550,104 @@ const questions = computed(() => {
 const current = computed(() => questions.value[activeQ.value] || questions.value[0] || null)
 const currentMaterials = computed(() => current.value?.materials || [])
 
+const currentAnswer = computed(() => {
+  const items = answersDoc.value?.items || {}
+  return items[String(activeQ.value)] || items[activeQ.value] || null
+})
+const currentGrades = computed(() => {
+  const items = gradesDoc.value?.items || {}
+  return items[String(activeQ.value)] || items[activeQ.value] || []
+})
+const reportAttempt = computed(() => currentGrades.value[reportIdx.value] || currentGrades.value[0] || null)
+const canGrade = computed(() => Boolean(currentAnswer.value?.standardAnswer))
+
+/* ---------------- 批改结果 ↔ 材料高亮 ---------------- */
+
+/** 在材料原文里找 quote（先精确，再忽略空白/引号差异，再按前半句放宽） */
+function matchQuoteIn(text, quote) {
+  const q = String(quote || '')
+    .trim()
+    .replace(/^[“"「『]+/, '')
+    .replace(/[”"」』]+$/, '')
+  if (!q) return null
+  let at = text.indexOf(q)
+  if (at >= 0) return { from: at, to: at + q.length }
+  const esc = (c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const chars = [...q].filter((c) => !/\s/.test(c))
+  if (!chars.length) return null
+  const re = new RegExp(chars.map(esc).join('\\s*'))
+  const m = text.match(re)
+  if (m && m.index != null) return { from: m.index, to: m.index + m[0].length }
+  // 放宽：取前半句（到第一个标点）做非贪婪匹配，覆盖模型摘抄略有出入的情况
+  const head = q.split(/[，。；：！？,.;:!?]/)[0].trim()
+  if (head.length >= 6) {
+    const hc = [...head].filter((c) => !/\s/.test(c))
+    const re2 = new RegExp(hc.map(esc).join('[^。；！？]*'))
+    const m2 = text.match(re2)
+    if (m2 && m2.index != null) {
+      const len = Math.min(text.length - m2.index, Math.max(q.length, m2[0].length))
+      return { from: m2.index, to: m2.index + len }
+    }
+  }
+  return null
+}
+
+/** 丢分点里的「材料X第N段 + 原句」→ 左侧材料块里的高亮区间 */
+function locateLoss(loss) {
+  const mats = currentMaterials.value
+  if (!mats.length || !loss) return null
+  const noOf = (v) => {
+    const m = String(v || '').match(/(\d+)/)
+    return m ? Number(m[1]) : -1
+  }
+  const want = noOf(loss.material)
+  const ordered = want >= 0 ? [...mats].sort((a, b) => (noOf(a.block.title) === want ? 0 : 1) - (noOf(b.block.title) === want ? 0 : 1)) : mats
+  for (const m of ordered) {
+    const lines = m.block.lines || []
+    const text = lines.join('\n')
+    const paras = []
+    let off = 0
+    for (const ln of lines) {
+      if (String(ln).trim()) paras.push({ start: off, end: off + ln.length })
+      off += ln.length + 1
+    }
+    const pIdx = (Number(loss.paragraph) || 0) - 1
+    if (pIdx >= 0 && pIdx < paras.length) {
+      const r = paras[pIdx]
+      const hit = matchQuoteIn(text.slice(r.start, r.end), loss.quote)
+      if (hit) return { blockIndex: m.index, from: r.start + hit.from, to: r.start + hit.to }
+    }
+    const hit = matchQuoteIn(text, loss.quote)
+    if (hit) return { blockIndex: m.index, from: hit.from, to: hit.to }
+  }
+  return null
+}
+
+const gradeMarks = computed(() => {
+  if (viewMode.value !== 'grade' || !reportAttempt.value) return []
+  const losses = reportAttempt.value?.result?.losses || []
+  const out = []
+  losses.forEach((l, j) => {
+    const loc = locateLoss(l)
+    if (loc) out.push({ ...loc, loss: j, active: j === activeLoss.value })
+  })
+  return out
+})
+
+function marksFor(blockIndex) {
+  return gradeMarks.value.filter((h) => h.blockIndex === blockIndex).map((h) => ({ from: h.from, to: h.to, active: h.active }))
+}
+
+function focusLoss(j) {
+  activeLoss.value = j
+  nextTick(() => {
+    setTimeout(() => {
+      const el = document.querySelector('.mat-body .ghl.on')
+      if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }, 60)
+  })
+}
+
 /** 目录按 section 分组 */
 const sections = computed(() => {
   const map = new Map()
@@ -587,7 +719,7 @@ const progressText = computed(() => {
   const p = importing.value
   if (!p) return ''
   if (p.stage === 'extract') return `抽取文字 ${p.done}/${p.total} 页`
-  if (p.stage === 'ai') return `已完成 ${p.done}/${p.total} 题 · 正在解析 ${p.title || ''}`
+  if (p.stage === 'ai') return `${p.kind === 'answer' ? '整理' : '解析'} ${p.done}/${p.total} 题` + (p.title ? ` · ${p.title}` : '')
   if (p.stage === 'rule') return `切分第 ${p.done + 1}/${p.total} 题：${p.title || ''}`
   return '整理完成'
 })
@@ -810,9 +942,10 @@ async function importPdf() {
 
 async function runImport(picked) {
   const api = window.api
-  importing.value = { name: picked.name, stage: 'extract', done: 0, total: 0 }
+  importing.value = { kind: 'book', name: picked.name, stage: 'extract', done: 0, total: 0 }
   progressPct.value = 2
   const off = api.onImportProgress((p) => {
+    if (!importing.value) return
     importing.value = { ...importing.value, ...p }
     if (p.stage === 'extract' && p.total) progressPct.value = Math.round((p.done / p.total) * 25)
     if (p.stage === 'ai' && p.total) progressPct.value = 25 + Math.round((p.done / p.total) * 74)
@@ -841,6 +974,11 @@ function applyImport(res) {
   blocks.value = questionsToBlocks(res)
   annos.value = []
   currentBookId.value = '' // 新导入 = 新题本，别覆盖题本库里已经打开的那本
+  answersDoc.value = null
+  gradesDoc.value = { items: {} }
+  viewMode.value = 'write'
+  activeLoss.value = -1
+  reportIdx.value = 0
   activeQ.value = 0
   filePath.value = ''
   fileName.value = res.name?.replace(/\.pdf$/i, '') || '导入题本'
@@ -889,6 +1027,11 @@ function rememberQ(bookId, idx) {
 }
 
 watch(activeQ, (v) => rememberQ(currentBookId.value, v))
+watch(activeQ, () => {
+  if (viewMode.value !== 'write') viewMode.value = 'write'
+  activeLoss.value = -1
+  reportIdx.value = 0
+})
 watch(currentBookId, (id) => {
   if (id) localStorage.setItem('shenlun.lastBook', id)
 })
@@ -931,6 +1074,11 @@ async function openBook(id) {
       annos.value = []
     }
   }
+  answersDoc.value = api.loadAnswers ? await api.loadAnswers(b.id) : null
+  gradesDoc.value = (api.loadGrades ? await api.loadGrades(b.id) : null) || { items: {} }
+  viewMode.value = 'write'
+  activeLoss.value = -1
+  reportIdx.value = 0
   const lastQ = readLastQMap()
   const want = Number.isInteger(lastQ[b.id]) ? lastQ[b.id] : 0
   const qTotal = questions.value.length
@@ -1034,6 +1182,138 @@ async function removeBook(id) {
   await loadLibrary()
 }
 
+/* ---------------- AI 批改（只按标准答案批改） ---------------- */
+
+function parseFullScore(text) {
+  const m = String(text || '').match(/[（(]\s*(\d{1,3})\s*分\s*[)）]/)
+  const n = m ? Number(m[1]) : 0
+  return n > 0 && n <= 100 ? n : 0
+}
+
+async function grade() {
+  const api = window.api
+  const q = current.value
+  if (!q) return
+  const ans = currentAnswer.value
+  if (!ans?.standardAnswer) return flash('这道题还没有标准答案：先导入答案本 PDF')
+  const answer = (q.grid.block.lines || []).join('\n').trim()
+  if (!answer) return flash('格纸上还没写答案')
+  if (!currentBookId.value) return flash('先保存题本，再批改')
+  if (!api?.gradeRun) return flash('浏览器模式不支持批改，请用桌面版')
+  const st = await api.getSettings()
+  if (!st?.hasKey) {
+    settingsOpen.value = true
+    flash('先填 DeepSeek API Key 才能批改')
+    return
+  }
+  const promptText = (q.prompt?.block.lines || []).join('\n')
+  const fullScore = Number(ans.fullScore) || parseFullScore(promptText) || 0
+  const materials = currentMaterials.value.map((m) => ({
+    label: m.block.title || '材料',
+    paragraphs: (m.block.lines || []).map((l) => String(l).trim()).filter(Boolean),
+  }))
+  await flushCurrentBook()
+  grading.value = true
+  try {
+    const res = await api.gradeRun({
+      title: q.grid.title,
+      prompt: promptText,
+      fullScore,
+      standardAnswer: ans.standardAnswer,
+      materials,
+      answer,
+      model: modelInput.value || undefined,
+    })
+    const attempt = {
+      id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      at: Date.now(),
+      content: answer,
+      chars: cellCount(answer.replace(/[　\s]/g, '')),
+      fullScore: res.fullScore || fullScore,
+      score: res.total,
+      result: res,
+      model: modelInput.value,
+    }
+    const list = api.addGrade ? await api.addGrade({ bookId: currentBookId.value, qIndex: activeQ.value, attempt }) : [attempt]
+    gradesDoc.value = {
+      ...gradesDoc.value,
+      items: { ...(gradesDoc.value?.items || {}), [String(activeQ.value)]: list },
+    }
+    reportIdx.value = 0
+    activeLoss.value = -1
+    viewMode.value = 'grade'
+  } catch (err) {
+    const msg = String(err?.message || err)
+    if (msg.includes('NO_API_KEY')) {
+      settingsOpen.value = true
+      flash('先填 DeepSeek API Key 才能批改')
+    } else {
+      flash('批改失败：' + msg.slice(0, 90))
+    }
+  } finally {
+    grading.value = false
+  }
+}
+
+function backToWrite() {
+  viewMode.value = 'write'
+  activeLoss.value = -1
+}
+
+function openHistory() {
+  if (!currentGrades.value.length) return flash('这道题还没有批改记录')
+  reportIdx.value = 0
+  activeLoss.value = -1
+  viewMode.value = 'grade'
+}
+
+function selectAttempt(k) {
+  if (k < 0 || k >= currentGrades.value.length) return
+  reportIdx.value = k
+  activeLoss.value = -1
+}
+
+/* ---------------- 导入答案本 PDF ---------------- */
+
+async function importAnswers() {
+  const api = window.api
+  if (!api?.pickAnswerPdf) return flash('浏览器模式不支持导入，请用桌面版')
+  if (!currentBookId.value || !current.value) return flash('先打开一本题本，再导入它的答案本')
+  const picked = await api.pickAnswerPdf()
+  if (!picked) return
+  await flushCurrentBook()
+  const st = await api.getSettings()
+  if (!st.hasKey) flash('未填 API Key：只按规则整理答案排版（可在「设置」里补）')
+  const bid = currentBookId.value
+  importing.value = { kind: 'answer', name: picked.name, stage: 'extract', done: 0, total: 0 }
+  progressPct.value = 2
+  const off = api.onImportProgress((p) => {
+    if (!importing.value) return
+    importing.value = { ...importing.value, ...p }
+    if (p.stage === 'extract' && p.total) progressPct.value = Math.round((p.done / p.total) * 25)
+    if (p.stage === 'ai' && p.total) progressPct.value = 25 + Math.round((p.done / p.total) * 74)
+  })
+  try {
+    const res = await api.importAnswers({
+      filePath: picked.filePath,
+      bookId: bid,
+      outline: outlineOfBlocks(blocks.value),
+      withAi: true,
+    })
+    answersDoc.value = (await api.loadAnswers(bid)) || null
+    viewMode.value = 'write'
+    const miss = res.unmatched && res.unmatched.length ? `；没匹配上：${res.unmatched.join('、')}` : ''
+    flash(`答案本已导入：${res.matched}/${res.total} 节配好标准答案${miss}`)
+  } catch (err) {
+    const msg = String(err?.message || err)
+    flash('导入答案本失败：' + msg.slice(0, 90))
+  } finally {
+    off?.()
+    importing.value = null
+    progressPct.value = 0
+  }
+}
+
 /* ---------------- 设置 ---------------- */
 
 async function saveSettings() {
@@ -1065,6 +1345,11 @@ async function openFile() {
   filePath.value = r.filePath
   fileName.value = r.filePath.split(/[\\/]/).pop()
   currentBookId.value = ''
+  answersDoc.value = null
+  gradesDoc.value = { items: {} }
+  viewMode.value = 'write'
+  activeLoss.value = -1
+  reportIdx.value = 0
   blocks.value = parseDoc(r.content)
   annos.value = []
   const raw = await api.loadAnno(r.filePath)

@@ -91,6 +91,7 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
   plain: { type: Boolean, default: false },
   sel: { type: Object, default: null },
+  highlights: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['update', 'select', 'mark', 'noteAdd', 'noteUpdate', 'noteRemove'])
 
@@ -125,6 +126,11 @@ const lineViews = computed(() => {
       cuts.add(Math.max(start, a.from))
       cuts.add(Math.min(end, a.to))
     }
+    for (const h of props.highlights) {
+      if (!h || h.to <= start || h.from >= end) continue
+      cuts.add(Math.max(start, h.from))
+      cuts.add(Math.min(end, h.to))
+    }
     const pts = [...cuts].sort((x, y) => x - y)
     const segs = []
     for (let i = 0; i < pts.length - 1; i++) {
@@ -144,6 +150,18 @@ const lineViews = computed(() => {
           noteId = an.id
         }
       }
+      // 批改结果的「关联材料」高亮（不存盘，只在批改结果页显示）
+      let ghl = false
+      let ghlOn = false
+      for (const h of props.highlights) {
+        if (!h) continue
+        if (h.from <= a && h.to >= b) {
+          ghl = true
+          if (h.active) ghlOn = true
+        }
+      }
+      if (ghl) cls.push('ghl')
+      if (ghlOn) cls.push('on')
       segs.push({ text: all.slice(a, b), cls: cls.join(' '), noteId, from: a, to: b })
     }
     out.push({ start, segs })

@@ -55,6 +55,25 @@
       <span v-if="!focused" class="tip">点方格开始写</span>
       <span v-else class="tip">{{ page + 1 }} / {{ pageCount }} 页 · 一格一字，写完自动跳格</span>
       <span class="grow"></span>
+      <span v-if="!canGrade" class="tip nostd" title="这道题还没有标准答案：先点左侧「导入答案本」解析它的答案 PDF">无标准答案</span>
+      <button
+        v-if="historyCount"
+        class="btn tiny hist-btn"
+        title="查看历史批改记录（最近 3 次）"
+        @mousedown.prevent
+        @click="emit('history')"
+      >
+        历史 {{ historyCount }}
+      </button>
+      <button
+        class="btn tiny grade-btn"
+        :disabled="!hasText || !canGrade || grading"
+        :title="gradeTitle"
+        @mousedown.prevent
+        @click="emit('grade')"
+      >
+        {{ grading ? '批改中…' : '批改' }}
+      </button>
       <button
         class="btn tiny copy-btn"
         :disabled="!hasText"
@@ -79,9 +98,12 @@ const props = defineProps({
   chars: { type: Number, default: 1000 },
   indent: { type: Number, default: 2 },
   rowsPerPage: { type: Number, default: 26 },
+  canGrade: { type: Boolean, default: false },
+  grading: { type: Boolean, default: false },
+  historyCount: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits(['update:modelValue', 'grade', 'history'])
 
 const wrapEl = ref(null)
 const canvasEl = ref(null)
@@ -105,6 +127,13 @@ const pageStart = computed(() => page.value * props.rowsPerPage)
 
 const hasSel = computed(() => selRange.value.end > selRange.value.start)
 const hasText = computed(() => props.modelValue.trim().length > 0)
+const gradeTitle = computed(() =>
+  !props.canGrade
+    ? '这道题还没有标准答案：先点左侧「导入答案本」解析它的答案 PDF'
+    : !hasText.value
+      ? '还没写答案'
+      : '按标准答案 AI 批改',
+)
 const used = computed(() => cellCount(props.modelValue))
 
 /** 某个字块是否落在选区里（用于把选中的格子刷底色） */

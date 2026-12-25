@@ -971,3 +971,59 @@ button, input, select, textarea { font-family: inherit; }
 
 /* ---------------- 挤格（标点挤在行末 / 序号「1、」合并一格） ---------------- */
 .cell.tok.squeeze { letter-spacing: -.04em; white-space: nowrap; line-height: 1; }
+
+/* ---------------- 批改：格纸下方按钮 ---------------- */
+.paper-foot .nostd { color: var(--ink-3); font-size: 11.5px; }
+.paper-foot .grade-btn:not(:disabled) { color: var(--accent-ink); border-color: var(--accent-ring); background: var(--accent-soft); font-weight: 600; }
+.paper-foot .grade-btn:not(:disabled):hover { background: rgba(192, 65, 45, .14); }
+
+/* ---------------- 批改结果页（替代方格区） ---------------- */
+.grade-scroll { padding: 24px 28px 48px; }
+.grade-report { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.gr-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.gr-kicker { font-size: 12px; color: var(--ink-3); letter-spacing: .02em; }
+.gr-score { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
+.gr-score b { font: 700 38px/1 var(--song); color: var(--accent); font-variant-numeric: tabular-nums; }
+.gr-score span { color: var(--ink-3); font-size: 13px; }
+.gr-time { margin-left: 10px; font-style: normal; font-size: 12px; color: var(--ink-3); }
+.gr-tier-tag { margin-left: 8px; font-style: normal; font-size: 12px; color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent-ring); border-radius: 999px; padding: 1px 9px; }
+.gr-acts { display: flex; gap: 8px; flex: 0 0 auto; }
+.gr-hist { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
+.gr-hist-t { margin-right: 2px; }
+.gr-hist-btn { border: 1px solid var(--line-2); background: var(--surface); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.gr-hist-btn:hover { border-color: var(--accent-ring); color: var(--accent-ink); }
+.gr-hist-btn.on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-soft); font-weight: 600; }
+.gr-sec { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-s); padding: 16px 18px; }
+.gr-sec h3 { margin: 0 0 12px; font: 600 14px/1.4 var(--song); color: var(--ink); display: flex; align-items: baseline; gap: 10px; }
+.gr-hint { font: 400 11.5px var(--hei); color: var(--ink-3); }
+.gr-answer { font: 400 15px/1.9 var(--song); color: var(--ink); white-space: pre-wrap; word-break: break-word; }
+.gr-meta { margin: 10px 0 0; font-size: 12px; color: var(--ink-3); }
+.pt-list { display: flex; flex-direction: column; gap: 10px; }
+.pt { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 11px 14px; }
+.pt-h { font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+.pt-h b { color: var(--accent-ink); margin-left: 2px; }
+.kv { display: flex; gap: 10px; font-size: 13px; line-height: 1.75; padding: 2px 0; }
+.kv .k { flex: 0 0 76px; color: var(--ink-3); }
+.kv .v { flex: 1 1 auto; min-width: 0; color: var(--ink); word-break: break-word; }
+.kv .v.kw { color: var(--accent-ink); font-weight: 600; }
+.pt-sc { margin-left: 6px; font-style: normal; color: var(--accent-ink); font-weight: 600; }
+.loss-list { display: flex; flex-direction: column; gap: 8px; }
+.loss { display: flex; gap: 8px; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); padding: 10px 12px; cursor: pointer; color: var(--ink); font: inherit; }
+.loss:hover { border-color: var(--accent-ring); background: var(--surface-3); }
+.loss.on { border-color: var(--accent); background: var(--accent-soft); }
+.loss-n { flex: 0 0 18px; color: var(--ink-3); font-size: 13px; line-height: 1.75; }
+.loss-b { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 1.75; }
+.loss-row b { display: inline-block; margin-right: 8px; color: var(--ink-2); font-weight: 600; }
+.loss-row.ref { color: var(--ink-2); }
+.ref-tag { color: var(--accent-ink); }
+.ref-q { color: var(--ink); }
+.gr-summary { margin: 0; font: 400 14.5px/1.9 var(--song); color: var(--ink); }
+.gr-tier { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; }
+.gr-tier b { font: 700 22px/1 var(--song); color: var(--accent); }
+.gr-tier span { font-size: 14px; color: var(--ink-2); }
+.gr-std { margin: 0; font: 400 14.5px/1.9 var(--song); color: var(--ink); white-space: pre-wrap; word-break: break-word; background: var(--surface-2); border-radius: 10px; padding: 12px 14px; }
+.gr-empty { margin: 0; color: var(--ink-3); font-size: 13px; }
+
+/* 关联材料高亮（批改丢分点 ↔ 左侧材料） */
+.mat-body .ghl { background: linear-gradient(180deg, transparent 8%, rgba(255, 210, 110, .68) 8%, rgba(255, 210, 110, .68) 94%, transparent 94%); border-radius: 2px; }
+.mat-body .ghl.on { background: rgba(255, 196, 90, .85); box-shadow: 0 0 0 1.5px rgba(192, 65, 45, .45); }

@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('api', {
   removeBook: (id) => ipcRenderer.invoke('books:remove', id),
   pickPdf: () => ipcRenderer.invoke('import:pick'),
   runImport: (payload) => ipcRenderer.invoke('import:run', payload),
+  pickAnswerPdf: () => ipcRenderer.invoke('answers:pick'),
+  importAnswers: (payload) => ipcRenderer.invoke('answers:import', payload),
+  loadAnswers: (bookId) => ipcRenderer.invoke('answers:load', bookId),
+  loadGrades: (bookId) => ipcRenderer.invoke('grades:load', bookId),
+  addGrade: (payload) => ipcRenderer.invoke('grades:add', payload),
+  gradeRun: (payload) => ipcRenderer.invoke('grade:run', payload),
   onImportProgress: (cb) => {
     const h = (_e, p) => cb(p)
     ipcRenderer.on('import:progress', h)

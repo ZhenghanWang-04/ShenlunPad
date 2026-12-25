@@ -88,10 +88,139 @@ ipcMain.handle('books:load', async (_e, id) => {
 ipcMain.handle('books:remove', async (_e, id) => {
   try {
     await fs.unlink(bookFile(id))
-    return true
   } catch {
-    return false
+    /* ignore */
   }
+  // 题本删掉时，它的标准答案库与批改记录一起清掉
+  for (const dir of [answersDir(), gradesDir()]) {
+    try {
+      await fs.unlink(dataFile(dir, id))
+    } catch {
+      /* ignore */
+    }
+  }
+  return true
+})
+
+/* ---------------- 标准答案库 / 批改记录 ---------------- */
+
+function answersDir() {
+  return path.join(app.getPath('userData'), 'answers')
+}
+function gradesDir() {
+  return path.join(app.getPath('userData'), 'grades')
+}
+function dataFile(dir, id) {
+  return path.join(dir, safeId(id) + '.json')
+}
+
+ipcMain.handle('answers:pick', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: '选择题本对应的答案本 PDF',
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    properties: ['openFile'],
+  })
+  if (r.canceled || !r.filePaths[0]) return null
+  return { filePath: r.filePaths[0], name: path.basename(r.filePaths[0]) }
+})
+
+ipcMain.handle('answers:import', async (e, { filePath, bookId, outline, withAi = true }) => {
+  const send = (p) => e.sender.send('import:progress', p)
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const { extractPages } = await import('./importer.mjs')
+  const { parseAnswerSections, structureAnswer, matchAnswers } = await import('./answers.mjs')
+  const settings = await readSettings()
+  const apiKey = settings.apiKey
+
+  send({ stage: 'extract', done: 0, total: 0 })
+  const pages = await extractPages(pdfjs, filePath, fs, send)
+  const secs = parseAnswerSections(pages)
+  if (!secs.length) throw new Error('没找到答案：这份 PDF 里没有「解析 / 参考答案」段落（或是扫描图片）')
+
+  const useAi = Boolean(withAi && apiKey)
+  const out = new Array(secs.length).fill(null)
+  let done = 0
+
+  if (!useAi) {
+    secs.forEach((s, i) => (out[i] = { ...s, standardAnswer: s.cleanAnswer }))
+    send({ stage: 'done', done: secs.length, total: secs.length })
+  } else {
+    const CONCURRENCY = Number(process.env.SHENLUN_CONCURRENCY) || 5
+    let cursor = 0
+    async function worker() {
+      while (true) {
+        const i = cursor++
+        if (i >= secs.length) return
+        const s = secs[i]
+        send({ stage: 'ai', done, total: secs.length, title: s.title })
+        try {
+          const st = await structureAnswer(fetch, apiKey, s, { model: settings.model })
+          out[i] = { ...s, standardAnswer: st.standardAnswer, fullScore: st.fullScore || s.fullScore, type: st.type || s.type, ai: st.ai }
+        } catch {
+          out[i] = { ...s, standardAnswer: s.cleanAnswer, ai: false }
+        }
+        done++
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, secs.length) }, worker))
+    send({ stage: 'done', done: secs.length, total: secs.length })
+  }
+
+  const sections = out.filter(Boolean)
+  const { items, unmatched } = matchAnswers(sections, outline || [])
+  await fs.mkdir(answersDir(), { recursive: true })
+  await fs.writeFile(
+    dataFile(answersDir(), bookId),
+    JSON.stringify({ bookId, source: path.basename(filePath), importedAt: Date.now(), count: Object.keys(items).length, items }),
+    'utf8'
+  )
+  return {
+    name: path.basename(filePath),
+    mode: useAi ? 'ai' : 'rule',
+    total: sections.length,
+    matched: Object.keys(items).length,
+    unmatched,
+  }
+})
+
+ipcMain.handle('answers:load', async (_e, bookId) => {
+  try {
+    return JSON.parse(await fs.readFile(dataFile(answersDir(), bookId), 'utf8'))
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('grades:load', async (_e, bookId) => {
+  try {
+    const j = JSON.parse(await fs.readFile(dataFile(gradesDir(), bookId), 'utf8'))
+    return { items: j.items || {} }
+  } catch {
+    return { items: {} }
+  }
+})
+
+ipcMain.handle('grades:add', async (_e, { bookId, qIndex, attempt }) => {
+  await fs.mkdir(gradesDir(), { recursive: true })
+  let doc = { bookId, items: {} }
+  try {
+    doc = JSON.parse(await fs.readFile(dataFile(gradesDir(), bookId), 'utf8'))
+    doc.items = doc.items || {}
+  } catch {
+    /* 新文件 */
+  }
+  const key = String(qIndex)
+  const list = [attempt, ...(doc.items[key] || [])].slice(0, 3)
+  doc.items[key] = list
+  await fs.writeFile(dataFile(gradesDir(), bookId), JSON.stringify(doc), 'utf8')
+  return list
+})
+
+ipcMain.handle('grade:run', async (_e, payload) => {
+  const settings = await readSettings()
+  if (!settings.apiKey) throw new Error('NO_API_KEY')
+  const { gradeAnswer } = await import('./grade.mjs')
+  return await gradeAnswer(fetch, settings.apiKey, payload, { model: payload.model || settings.model })
 })
 
 /* ---------------- 文件 IPC ---------------- */
