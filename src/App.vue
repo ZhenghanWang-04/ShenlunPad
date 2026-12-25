@@ -670,7 +670,9 @@ onMounted(async () => {
   setTimeout(() => {
     if (!autoOpened && !importing.value && library.value.length) {
       autoOpened = true
-      openBook(library.value[0].id)
+      const last = localStorage.getItem('shenlun.lastBook')
+      const pick = last && library.value.some((b) => b.id === last) ? last : library.value[0].id
+      openBook(pick)
     }
   }, 500)
 })
@@ -800,6 +802,7 @@ async function importPdf() {
   if (!api?.pickPdf) return flash('浏览器模式不支持导入，请用桌面版')
   const picked = await api.pickPdf()
   if (!picked) return
+  await flushCurrentBook()
   const st = await api.getSettings()
   if (!st.hasKey) flash('未填 API Key，先用规则解析（可在「设置」里补）')
   await runImport(picked)
@@ -866,10 +869,54 @@ async function saveToLibrary() {
   }
 }
 
+/* ---------------- 记忆：上次打开的题本 / 每本题看到第几题 ---------------- */
+
+function readLastQMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem('shenlun.lastQ') || '{}')
+    return m && typeof m === 'object' ? m : {}
+  } catch {
+    return {}
+  }
+}
+
+function rememberQ(bookId, idx) {
+  if (!bookId || !Number.isInteger(idx)) return
+  const m = readLastQMap()
+  if (m[bookId] === idx) return
+  m[bookId] = idx
+  localStorage.setItem('shenlun.lastQ', JSON.stringify(m))
+}
+
+watch(activeQ, (v) => rememberQ(currentBookId.value, v))
+watch(currentBookId, (id) => {
+  if (id) localStorage.setItem('shenlun.lastBook', id)
+})
+
+/** 切题本 / 打开文件前，把当前题本的改动写回题本库，别丢作答 */
+async function flushCurrentBook() {
+  const api = window.api
+  if (!currentBookId.value || !dirty.value || !api?.saveBook) return
+  try {
+    await api.saveBook({
+      id: currentBookId.value,
+      name: fileName.value,
+      questionCount: questions.value.length,
+      outline: outlineOfBlocks(blocks.value),
+      doc: serializeDoc(blocks.value),
+      anno: JSON.stringify(annos.value),
+    })
+    dirty.value = false
+  } catch {
+    /* 存失败就保持 dirty，不阻塞切换 */
+  }
+}
+
 /* 打开题本库里的某本题本 */
 async function openBook(id) {
   const api = window.api
   if (!api?.loadBook) return
+  if (id !== currentBookId.value) await flushCurrentBook()
   const b = await api.loadBook(id)
   if (!b) return flash('这道题本打不开了')
   filePath.value = ''
@@ -884,7 +931,10 @@ async function openBook(id) {
       annos.value = []
     }
   }
-  activeQ.value = 0
+  const lastQ = readLastQMap()
+  const want = Number.isInteger(lastQ[b.id]) ? lastQ[b.id] : 0
+  const qTotal = questions.value.length
+  activeQ.value = Math.max(0, Math.min(want, Math.max(0, qTotal - 1)))
   sel.value = null
   dirty.value = false
   if (!(b.outline || []).length) {
@@ -975,6 +1025,12 @@ async function removeBook(id) {
   if (!api?.removeBook) return
   await api.removeBook(id)
   if (currentBookId.value === id) currentBookId.value = ''
+  if (localStorage.getItem('shenlun.lastBook') === id) localStorage.removeItem('shenlun.lastBook')
+  const m = readLastQMap()
+  if (id in m) {
+    delete m[id]
+    localStorage.setItem('shenlun.lastQ', JSON.stringify(m))
+  }
   await loadLibrary()
 }
 
@@ -1003,10 +1059,12 @@ async function saveSettings() {
 async function openFile() {
   const api = window.api
   if (!api) return flash('浏览器模式不支持打开文件')
+  await flushCurrentBook()
   const r = await api.openFile()
   if (!r) return
   filePath.value = r.filePath
   fileName.value = r.filePath.split(/[\\/]/).pop()
+  currentBookId.value = ''
   blocks.value = parseDoc(r.content)
   annos.value = []
   const raw = await api.loadAnno(r.filePath)
