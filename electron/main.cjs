@@ -102,6 +102,23 @@ ipcMain.handle('books:remove', async (_e, id) => {
   return true
 })
 
+/** 读 PDF 文字：优先 DeepSeek OCR（段落清晰、无文字层也行），失败再回落本地 pdfjs 文字层 */
+async function readPdfPages(send, apiKey, filePath, pdfjs, extractPages) {
+  if (apiKey) {
+    const { ocrPdf } = await import('./ocr.mjs')
+    send({ stage: 'ocr', done: 0, total: 0 })
+    try {
+      const r = await ocrPdf(fetch, apiKey, filePath, fs)
+      send({ stage: 'ocr', done: r.pageCount, total: r.pageCount })
+      return r.pages
+    } catch (err) {
+      send({ stage: 'ocr', done: 0, total: 0, error: String(err?.message || err).slice(0, 100) })
+    }
+  }
+  send({ stage: 'extract', done: 0, total: 0 })
+  return await extractPages(pdfjs, filePath, fs, send)
+}
+
 /* ---------------- 标准答案库 / 批改记录 ---------------- */
 
 function answersDir() {
@@ -132,8 +149,7 @@ ipcMain.handle('answers:import', async (e, { filePath, bookId, outline, withAi =
   const settings = await readSettings()
   const apiKey = settings.apiKey
 
-  send({ stage: 'extract', done: 0, total: 0 })
-  const pages = await extractPages(pdfjs, filePath, fs, send)
+  const pages = await readPdfPages(send, apiKey, filePath, pdfjs, extractPages)
   const secs = parseAnswerSections(pages)
   if (!secs.length) throw new Error('没找到答案：这份 PDF 里没有「解析 / 参考答案」段落（或是扫描图片）')
 
@@ -220,7 +236,7 @@ ipcMain.handle('grade:run', async (_e, payload) => {
   const settings = await readSettings()
   if (!settings.apiKey) throw new Error('NO_API_KEY')
   const { gradeAnswer } = await import('./grade.mjs')
-  return await gradeAnswer(fetch, settings.apiKey, payload, { model: payload.model || settings.model })
+  return await gradeAnswer(fetch, settings.apiKey, payload)
 })
 
 /* ---------------- 文件 IPC ---------------- */
@@ -340,8 +356,9 @@ ipcMain.handle('import:run', async (e, { filePath, withAi = true }) => {
     './importer.mjs'
   )
 
-  send({ stage: 'extract', done: 0, total: 0 })
-  const pages = await extractPages(pdfjs, filePath, fs, send)
+  const settings = await readSettings()
+  const apiKey = settings.apiKey
+  const pages = await readPdfPages(send, apiKey, filePath, pdfjs, extractPages)
 
   const { tocPages, entries } = parseToc(pages)
   const located = locateEntries(pages, entries, tocPages)
@@ -351,8 +368,6 @@ ipcMain.handle('import:run', async (e, { filePath, withAi = true }) => {
     throw new Error('没找到题目：这份 PDF 可能没有目录页或没有文字层')
   }
 
-  const settings = await readSettings()
-  const apiKey = settings.apiKey
   const useAi = Boolean(withAi && apiKey)
 
   // 多路并发：题目之间互不依赖，按题目切片并行请求模型，最后按原顺序拼回去

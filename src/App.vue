@@ -272,7 +272,8 @@
       <div class="modal">
         <div class="modal-t">设置 · AI 解析</div>
         <p class="modal-note">
-          导入题本时用 DeepSeek 把 PDF 里的题目整理成「题目 / 要求 / 材料 / 字数」。Key 只存在本机。
+          导入题本 / 答案本时先用 DeepSeek OCR 识别 PDF，再整理成「题目 / 要求 / 材料 / 字数」（这里选导入用模型）；
+          AI 批改固定用 deepseek-flash（中等思考强度、低温度）。Key 只存在本机。
         </p>
         <label class="field">
           <span>API Key</span>
@@ -281,8 +282,9 @@
         <label class="field">
           <span>模型</span>
           <select v-model="modelInput" class="sel wide">
-            <option value="deepseek-chat">deepseek-chat</option>
-            <option value="deepseek-reasoner">deepseek-reasoner</option>
+            <option value="deepseek-chat">deepseek-chat（导入默认）</option>
+            <option value="deepseek-flash">deepseek-flash</option>
+            <option value="deepseek-v4-pro">deepseek-v4-pro</option>
           </select>
         </label>
         <div class="modal-a">
@@ -718,7 +720,8 @@ const pendingPdf = ref(null)
 const progressText = computed(() => {
   const p = importing.value
   if (!p) return ''
-  if (p.stage === 'extract') return `抽取文字 ${p.done}/${p.total} 页`
+  if (p.stage === 'ocr') return p.total ? `OCR 识别完成（${p.total} 页），正在拆分…` : 'OCR 识别 PDF 中…（整本上传，约 10–30 秒）'
+  if (p.stage === 'extract') return `本地抽取文字 ${p.done}/${p.total} 页`
   if (p.stage === 'ai') return `${p.kind === 'answer' ? '整理' : '解析'} ${p.done}/${p.total} 题` + (p.title ? ` · ${p.title}` : '')
   if (p.stage === 'rule') return `切分第 ${p.done + 1}/${p.total} 题：${p.title || ''}`
   return '整理完成'
@@ -947,6 +950,7 @@ async function runImport(picked) {
   const off = api.onImportProgress((p) => {
     if (!importing.value) return
     importing.value = { ...importing.value, ...p }
+    if (p.stage === 'ocr') progressPct.value = p.total ? 25 : 8
     if (p.stage === 'extract' && p.total) progressPct.value = Math.round((p.done / p.total) * 25)
     if (p.stage === 'ai' && p.total) progressPct.value = 25 + Math.round((p.done / p.total) * 74)
   })
@@ -1220,9 +1224,9 @@ async function grade() {
       prompt: promptText,
       fullScore,
       standardAnswer: ans.standardAnswer,
+      analysis: ans.analysis || '',
       materials,
       answer,
-      model: modelInput.value || undefined,
     })
     const attempt = {
       id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -1232,7 +1236,7 @@ async function grade() {
       fullScore: res.fullScore || fullScore,
       score: res.total,
       result: res,
-      model: modelInput.value,
+      model: 'deepseek-flash',
     }
     const list = api.addGrade ? await api.addGrade({ bookId: currentBookId.value, qIndex: activeQ.value, attempt }) : [attempt]
     gradesDoc.value = {
@@ -1290,6 +1294,7 @@ async function importAnswers() {
   const off = api.onImportProgress((p) => {
     if (!importing.value) return
     importing.value = { ...importing.value, ...p }
+    if (p.stage === 'ocr') progressPct.value = p.total ? 25 : 8
     if (p.stage === 'extract' && p.total) progressPct.value = Math.round((p.done / p.total) * 25)
     if (p.stage === 'ai' && p.total) progressPct.value = 25 + Math.round((p.done / p.total) * 74)
   })

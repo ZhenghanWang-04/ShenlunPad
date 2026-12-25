@@ -27,7 +27,7 @@ export function parseJsonLoose(content) {
   throw new Error('模型返回的不是合法 JSON')
 }
 
-export async function chatJson(fetchImpl, apiKey, { model = 'deepseek-chat', system, user, temperature = 0.2, maxTokens, timeoutMs = 240000 }) {
+export async function chatJson(fetchImpl, apiKey, { model = 'deepseek-chat', system, user, temperature = 0.2, maxTokens, reasoningEffort, timeoutMs = 240000 }) {
   const body = {
     model,
     temperature,
@@ -38,6 +38,7 @@ export async function chatJson(fetchImpl, apiKey, { model = 'deepseek-chat', sys
     ],
   }
   if (maxTokens) body.max_tokens = maxTokens
+  if (reasoningEffort) body.reasoning_effort = reasoningEffort
 
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), timeoutMs)
@@ -60,6 +61,12 @@ export async function chatJson(fetchImpl, apiKey, { model = 'deepseek-chat', sys
     throw new Error(`DeepSeek ${res.status}: ${detail.slice(0, 300)}`)
   }
   const json = await res.json()
-  const content = json.choices?.[0]?.message?.content || '{}'
-  return parseJsonLoose(content)
+  const choice = json.choices?.[0]
+  const content = choice?.message?.content || '{}'
+  try {
+    return parseJsonLoose(content)
+  } catch (err) {
+    if (choice?.finish_reason === 'length') throw new Error('模型输出被截断（思考过长），请重试或减少上下文')
+    throw err
+  }
 }

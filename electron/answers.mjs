@@ -26,6 +26,8 @@ function cleanLine(l) {
   const t = String(l || '').trim()
   if (!t) return ''
   if (NOISE.some((re) => re.test(t))) return ''
+  // OCR 每页都会带题型页眉（【概括对策1】），去掉
+  if (TITLE_LINE.test(t)) return ''
   return t
 }
 
@@ -77,6 +79,26 @@ export function cleanAnswerLines(lines) {
   return paras.join('\n')
 }
 
+/** 「材料逻辑 / 复盘」讲解的清理：去掉页码/页眉，按段落标题折行（只做上下文，不做展示） */
+export function cleanAnalysisLines(lines) {
+  const out = []
+  let cur = ''
+  const NEW = /^(?:[一二三四五六七八九十]{1,3}[、.．]|（[一二三四五六七八九十]+）|\d{1,2}[.、．]|第\s*\d+\s*段|板块|材料\s*\d|答案|本节课复盘|一，|二，|三，)/
+  for (const raw of lines) {
+    const l = cleanLine(raw)
+    if (!l) continue
+    if (/^(解析|参考答案)[：:]?$/.test(l)) continue
+    if (NEW.test(l) && cur) {
+      out.push(cur)
+      cur = l
+    } else {
+      cur = cur ? cur + l : l
+    }
+  }
+  if (cur) out.push(cur)
+  return out.join('\n')
+}
+
 export function extractFullScore(text) {
   const m = String(text || '').match(/[（(]\s*(\d{1,3})\s*分\s*[)）]/)
   if (!m) return 0
@@ -102,12 +124,15 @@ export function ruleType(title, questionText) {
 export function parseAnswerSections(pages) {
   const starts = []
   for (const p of pages) {
-    const lines = p.text.split('\n').map((l) => l.trim())
+    // 先去掉空行：OCR 输出段落之间是空行
+    const lines = p.text.split('\n').map((l) => l.trim()).filter(Boolean)
     const idx = lines.slice(0, 4).findIndex((l) => TITLE_LINE.test(l))
     if (idx < 0) continue
-    const before = lines.slice(0, idx)
-    const okHead = before.every((l) => /^\d{1,4}$/.test(l) || HEADER_HINT.test(l))
-    if (!okHead || lines.length > 6) continue
+    // 真正的分节首页：整页只有「页码 / 机构页眉 / 题型标题」，没有正文
+    // （OCR 每页都可能带题型页眉，不能只看有没有【…】行）
+    const others = lines.filter((_, i) => i !== idx)
+    const okHead = others.length <= 3 && others.every((l) => /^\d{1,4}$/.test(l) || HEADER_HINT.test(l))
+    if (!okHead) continue
     starts.push({ page: p.index, title: lines[idx].match(TITLE_LINE)[1] })
   }
 
@@ -146,11 +171,12 @@ export function parseAnswerSections(pages) {
     const questionText = qLines.join('\n')
     const fullScore = extractFullScore(preLines.join('\n'))
 
-    // 解析原文：解析页里「解析：」之后 → 遇到「参考答案：」/「本节课复盘」为止（有的在同一页）
+    // 解析原文：解析页里「解析：」之后 → 遇到「参考答案：」/「本节课复盘」为止（有的在同一页）；
+    // 之后的「材料逻辑 / 复盘」章节收进 analysis，作为批改时的阅卷参考上下文
     const rawLines = []
-    let stopped = false
+    const noteLines = []
+    let phase = 'answer'
     for (const p of secPages) {
-      if (stopped) break
       if (p.index < jiexiPage) continue
       const lines = p.text.split('\n').map((l) => l.trim())
       let start = 0
@@ -160,15 +186,18 @@ export function parseAnswerSections(pages) {
       }
       for (let i = start; i < lines.length; i++) {
         const t = lines[i].trim()
-        if (/^参考答案[：:]?$/.test(t) || /^本节课复盘/.test(t)) {
-          stopped = true
-          break
+        if (phase === 'answer' && (/^参考答案[：:]?$/.test(t) || /^(\d+[.、．]?\s*)?本节课复盘/.test(t))) {
+          phase = 'note'
+          if (!/^参考答案[：:]?$/.test(t)) noteLines.push(t)
+          continue
         }
-        rawLines.push(lines[i])
+        if (phase === 'answer') rawLines.push(lines[i])
+        else noteLines.push(lines[i])
       }
     }
     const rawAnswer = cleanAnswerLines(rawLines)
     if (!rawAnswer) continue
+    const analysis = cleanAnalysisLines(noteLines)
 
     out.push({
       title: cur.title,
@@ -178,6 +207,7 @@ export function parseAnswerSections(pages) {
       type: ruleType(cur.title, questionText),
       rawAnswer,
       cleanAnswer: rawAnswer,
+      analysis,
       questionText,
     })
   }
@@ -267,6 +297,7 @@ export function matchAnswers(sections, outline) {
       fullScore: s.fullScore || 0,
       type: s.type || '归纳概括',
       standardAnswer: s.standardAnswer || s.cleanAnswer || '',
+      analysis: s.analysis || '',
       page: s.startPage,
     }
   }

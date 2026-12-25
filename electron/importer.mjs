@@ -64,7 +64,7 @@ export async function extractPages(pdfjs, filePath, fs, onProgress) {
 }
 
 /** 目录行：标题 …… 页码 */
-const TOC_LINE = /^(.{2,60}?)[\s.．·…]{3,}\s*(\d{1,4})\s*$/
+const TOC_LINE = /^(.{2,60}?)[\s.．·…]+(\d{1,4})\s*$/
 /** 模块标题：一、【概括题模块】 */
 const SECTION_LINE = /^[一二三四五六七八九十]+[、.．]\s*【?.+?】?$/
 
